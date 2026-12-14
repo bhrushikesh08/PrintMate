@@ -1,0 +1,60 @@
+export const en = {
+  brand: {
+    name: "PrintMate",
+    tagline: "Smart Printing. Made Simple.",
+  },
+  nav: {
+    upload: "Upload PDF",
+    howItWorks: "How It Works",
+    services: "Services",
+    trackOrder: "Track Order",
+    operatorPortal: "Operator Login",
+  },
+  hero: {
+    heading: "Your Documents. Printed Without the Hassle.",
+    description:
+      "Upload your PDF, select your printing preferences, and let us take care of the rest.",
+    cta: "Upload Your Document",
+    trackCta: "Track Existing Order",
+  },
+  upload: {
+    title: "Upload & Configure Your Print Order",
+    dropTitle: "Drag & drop your PDF file here",
+    dropSubtitle: "Or click to browse from your phone or computer (PDF only)",
+    removeReplace: "Remove & Replace PDF",
+    preferencesTitle: "Printing Preferences",
+    colorLabel: "Printing Type",
+    bwOption: "Black & White",
+    colorOption: "Colour",
+    copiesLabel: "Number of Copies",
+    paperLabel: "Paper Size",
+    sidesLabel: "Printing Sides",
+    singleSided: "Single-sided",
+    doubleSided: "Double-sided",
+    pagesLabel: "Page Selection",
+    allPages: "All pages",
+    customPages: "Custom page range",
+    summaryTitle: "Order Summary",
+    submitButton: "Submit Print Order",
+  },
+  admin: {
+    title: "PrintMate Operator Dashboard",
+    subtitle: "Simple one-click approval and printing for incoming customer documents.",
+    newOrders: "New Orders",
+    waitingApproval: "Waiting for Approval",
+    printing: "Printing",
+    completed: "Completed Orders",
+    todaysTotal: "Today's Total Orders",
+    viewDocument: "View Document",
+    approve: "Approve",
+    printNow: "PRINT NOW",
+    rejectOrder: "Reject Order",
+    confirmPrintTitle: "Confirm Printing",
+    confirmPrintMessage:
+      "Please check the preview and printer status. Do you want to send this document to the Epson printer now?",
+    confirmPrintAction: "Yes, Print Now",
+    cancel: "Cancel",
+  },
+} as const;
+
+export type TranslationDict = typeof en;
