@@ -37,9 +37,16 @@ class AgentConfig(BaseSettings):
     PRINTMATE_SELECTED_PRINTER: str = ""
     PRINTMATE_AGENT_VERSION: str = "1.0.0"
     PRINTMATE_VERIFY_TLS: bool = True
+    PRINTMATE_SECRET_FILE: str = Field(
+        default_factory=lambda: str(Path.home() / ".printmate_agent_secret")
+    )
 
     @property
     def temp_path(self) -> Path:
         path = Path(self.PRINTMATE_TEMP_DIR).resolve()
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    @property
+    def secret_path(self) -> Path:
+        return Path(self.PRINTMATE_SECRET_FILE).expanduser().resolve()

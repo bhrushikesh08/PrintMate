@@ -203,6 +203,7 @@ def test_agent_cycle_with_mock_backend_and_duplicate_retry_safety(tmp_path: Path
         PRINTMATE_BACKEND_URL="http://mockserver/api",
         PRINTMATE_DEVICE_ID="pc-01",
         PRINTMATE_TEMP_DIR=str(tmp_path / "temp_jobs"),
+        PRINTMATE_SECRET_FILE=str(tmp_path / ".agent_secret"),
     )
     client = BackendClient(config, http_client=httpx.Client(transport=transport))
     provider = MockPrinterProvider(simulate_outcome=SpoolerOutcomeStatus.UNKNOWN)
@@ -229,6 +230,7 @@ def test_agent_disconnection_handled_gracefully(tmp_path: Path) -> None:
         PRINTMATE_BACKEND_URL="http://offline-host/api",
         PRINTMATE_DEVICE_ID="pc-02",
         PRINTMATE_TEMP_DIR=str(tmp_path / "temp_jobs"),
+        PRINTMATE_SECRET_FILE=str(tmp_path / ".agent_secret"),
     )
     client = BackendClient(config, http_client=httpx.Client(transport=httpx.MockTransport(failing_handler)))
     provider = MockPrinterProvider()

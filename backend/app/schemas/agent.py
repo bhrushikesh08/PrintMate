@@ -20,7 +20,9 @@ class AgentRegisterRequest(BaseModel):
     hostname: str = Field(..., min_length=1, max_length=255)
     os_version: str = Field(default="Windows", max_length=120)
     agent_version: str = Field(default="1.0.0", max_length=32)
-    bootstrap_secret: str = Field(..., min_length=8, max_length=256)
+    bootstrap_secret: Optional[str] = Field(default=None, min_length=8, max_length=256)
+    enrollment_secret: Optional[str] = Field(default=None, min_length=8, max_length=256)
+    pairing_code: Optional[str] = Field(default=None, min_length=6, max_length=128)
 
 
 class AgentRegisterResponse(BaseModel):
@@ -30,6 +32,14 @@ class AgentRegisterResponse(BaseModel):
     refresh_token: str
     expires_in: int
     token_type: str = "bearer"
+    enrollment_secret: Optional[str] = None
+
+
+class AgentResetEnrollmentResponse(BaseModel):
+    agent_id: UUID
+    device_identifier: str
+    pairing_code: str
+    expires_at: datetime
 
 
 class AgentRefreshRequest(BaseModel):

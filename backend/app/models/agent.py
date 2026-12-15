@@ -31,6 +31,10 @@ class DesktopAgent(Base):
     agent_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0.0")
     api_key_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     refresh_token_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    enrollment_code_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    enrollment_code_expires_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     status: Mapped[AgentStatus] = mapped_column(
         SAEnum(AgentStatus, name="agent_status_enum"), nullable=False, default=AgentStatus.OFFLINE

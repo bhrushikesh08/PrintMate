@@ -1,4 +1,4 @@
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import List, Optional
 from uuid import UUID
 
@@ -8,9 +8,12 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_admin
 from app.core.database import get_db
-from app.models.enums import OrderStatus
+from app.core.security import generate_secure_token, hash_token_sha256
+from app.models.agent import DesktopAgent
+from app.models.enums import ActorType, OrderStatus
 from app.models.order import Document, Order
 from app.models.user import Customer, User
+from app.schemas.agent import AgentResetEnrollmentResponse
 from app.schemas.order import (
     AdminApproveRequest,
     AdminDashboardCounts,
@@ -19,6 +22,7 @@ from app.schemas.order import (
     AdminOrderDetail,
     AdminRejectRequest,
 )
+from app.services.audit_service import log_audit_event
 from app.services.order_service import (
     approve_order,
     reject_order,
@@ -267,3 +271,46 @@ def admin_reject_order(
         ip_address=request.client.host if request.client else None,
     )
     return to_admin_order_detail(order)
+
+
+@router.post("/agents/{agent_id}/reset-enrollment", response_model=AgentResetEnrollmentResponse)
+def reset_agent_enrollment(
+    agent_id: UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AgentResetEnrollmentResponse:
+    agent = db.get(DesktopAgent, agent_id)
+    if not agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Desktop agent not found.",
+        )
+
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=15)
+    pairing_code = generate_secure_token(12)
+
+    agent.api_key_hash = ""
+    agent.refresh_token_hash = None
+    agent.enrollment_code_hash = hash_token_sha256(pairing_code)
+    agent.enrollment_code_expires_at = expires_at
+
+    log_audit_event(
+        db,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        action="AGENT_ENROLLMENT_RESET",
+        resource_type="DesktopAgent",
+        resource_id=agent.device_identifier,
+        ip_address=request.client.host if request.client else None,
+        details={"expires_at": expires_at.isoformat()},
+    )
+    db.commit()
+
+    return AgentResetEnrollmentResponse(
+        agent_id=agent.id,
+        device_identifier=agent.device_identifier,
+        pairing_code=pairing_code,
+        expires_at=expires_at,
+    )

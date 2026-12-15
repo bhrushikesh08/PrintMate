@@ -10,6 +10,7 @@ from app.schemas.agent import (
     AgentRefreshRequest,
     AgentRegisterRequest,
     AgentRegisterResponse,
+    AgentResetEnrollmentResponse,
     PrinterCapabilitiesPayload,
     PrinterStatusOut,
 )

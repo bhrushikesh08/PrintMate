@@ -1,3 +1,4 @@
+import os
 import platform
 import socket
 from pathlib import Path
@@ -29,21 +30,47 @@ class BackendClient:
             raise RuntimeError("Agent is not authenticated.")
         return {"Authorization": f"Bearer {self.access_token}"}
 
+    def _load_enrollment_secret(self) -> Optional[str]:
+        path = self.config.secret_path
+        if not path.exists():
+            return None
+        try:
+            secret = path.read_text(encoding="utf-8").strip()
+            return secret or None
+        except OSError:
+            return None
+
+    def _save_enrollment_secret(self, secret: str) -> None:
+        path = self.config.secret_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(secret, encoding="utf-8")
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
     def register(self) -> None:
-        payload = {
+        payload: Dict[str, Any] = {
             "device_identifier": self.config.PRINTMATE_DEVICE_ID,
             "name": self.config.PRINTMATE_AGENT_NAME,
             "hostname": socket.gethostname(),
             "os_version": f"{platform.system()} {platform.release()}",
             "agent_version": self.config.PRINTMATE_AGENT_VERSION,
-            "bootstrap_secret": self.config.PRINTMATE_BOOTSTRAP_SECRET,
         }
+        stored_secret = self._load_enrollment_secret()
+        if stored_secret:
+            payload["enrollment_secret"] = stored_secret
+        else:
+            payload["bootstrap_secret"] = self.config.PRINTMATE_BOOTSTRAP_SECRET
+
         resp = self.client.post(f"{self.base_url}/agent/register", json=payload)
         resp.raise_for_status()
         data = resp.json()
         self.agent_id = data["agent_id"]
         self.access_token = data["access_token"]
         self.refresh_token = data["refresh_token"]
+        if data.get("enrollment_secret"):
+            self._save_enrollment_secret(str(data["enrollment_secret"]))
 
     def refresh(self) -> None:
         if not self.refresh_token:

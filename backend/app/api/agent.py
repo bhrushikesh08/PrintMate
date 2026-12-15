@@ -56,6 +56,14 @@ def _issue_agent_tokens(agent: DesktopAgent) -> tuple[str, str, int]:
     return access_token, raw_refresh, settings.AGENT_TOKEN_EXPIRE_MINUTES * 60
 
 
+def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 @router.post("/register", response_model=AgentRegisterResponse)
 def register_agent(
     payload: AgentRegisterRequest,
@@ -63,28 +71,31 @@ def register_agent(
     db: Session = Depends(get_db),
 ) -> AgentRegisterResponse:
     settings = get_settings()
-    if not hmac.compare_digest(
-        payload.bootstrap_secret.encode("utf-8"),
-        settings.PRINTMATE_BOOTSTRAP_SECRET.encode("utf-8"),
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid agent bootstrap secret.",
-        )
-
     agent = db.execute(
         select(DesktopAgent).where(DesktopAgent.device_identifier == payload.device_identifier)
     ).scalar_one_or_none()
 
     now = datetime.now(timezone.utc)
+    issued_enrollment_secret: Optional[str] = None
+
     if agent is None:
+        if not payload.bootstrap_secret or not hmac.compare_digest(
+            payload.bootstrap_secret.encode("utf-8"),
+            settings.PRINTMATE_BOOTSTRAP_SECRET.encode("utf-8"),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid agent bootstrap secret.",
+            )
+
+        issued_enrollment_secret = generate_secure_token(32)
         agent = DesktopAgent(
             name=payload.name,
             device_identifier=payload.device_identifier,
             hostname=payload.hostname,
             os_version=payload.os_version,
             agent_version=payload.agent_version,
-            api_key_hash=hash_token_sha256(payload.bootstrap_secret),
+            api_key_hash=hash_token_sha256(issued_enrollment_secret),
             status=AgentStatus.ONLINE,
             last_heartbeat_at=now,
         )
@@ -96,6 +107,51 @@ def register_agent(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This desktop agent has been deactivated.",
             )
+
+        if payload.enrollment_secret:
+            if not agent.api_key_hash or not hmac.compare_digest(
+                hash_token_sha256(payload.enrollment_secret),
+                agent.api_key_hash,
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid device enrollment secret.",
+                )
+        elif payload.pairing_code:
+            if not agent.enrollment_code_hash:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Pairing code has already been used or no enrollment reset is pending.",
+                )
+            expires_at = _as_utc(agent.enrollment_code_expires_at)
+            if not expires_at or expires_at < now:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Pairing code has expired. Request a new reset from the admin.",
+                )
+            if not hmac.compare_digest(
+                hash_token_sha256(payload.pairing_code),
+                agent.enrollment_code_hash,
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid pairing code.",
+                )
+            issued_enrollment_secret = generate_secure_token(32)
+            agent.api_key_hash = hash_token_sha256(issued_enrollment_secret)
+            agent.enrollment_code_hash = None
+            agent.enrollment_code_expires_at = None
+        elif payload.bootstrap_secret:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Device is already enrolled. Re-authenticate with its enrollment secret, refresh token, or an admin pairing code.",
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Enrollment credentials are required.",
+            )
+
         agent.name = payload.name
         agent.hostname = payload.hostname
         agent.os_version = payload.os_version
@@ -123,6 +179,7 @@ def register_agent(
         access_token=access_token,
         refresh_token=raw_refresh,
         expires_in=expires_in,
+        enrollment_secret=issued_enrollment_secret,
     )
 
 

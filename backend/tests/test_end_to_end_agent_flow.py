@@ -26,6 +26,7 @@ def test_real_agent_service_end_to_end_with_fastapi_backend(
         PRINTMATE_DEVICE_ID="e2e-win-pc-01",
         PRINTMATE_BOOTSTRAP_SECRET="test-bootstrap-secret-123",
         PRINTMATE_TEMP_DIR=str(tmp_path / "agent_tmp"),
+        PRINTMATE_SECRET_FILE=str(tmp_path / ".agent_secret"),
     )
     # Use FastAPI TestClient directly as the httpx.Client transport
     backend_client = BackendClient(agent_cfg, http_client=client)
