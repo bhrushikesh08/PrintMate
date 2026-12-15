@@ -83,6 +83,18 @@ class Settings(BaseSettings):
             raise ValueError("SECRET_KEY must be at least 16 characters")
         return v
 
+    @field_validator("APP_ENV")
+    @classmethod
+    def normalise_app_env(cls, v: str) -> str:
+        value = v.strip().lower()
+        if value in ("prod", "production"):
+            return "production"
+        if value in ("dev", "development", "test", "local"):
+            return value
+        raise ValueError(
+            "APP_ENV must be one of: development, test, production"
+        )
+
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":
         if self.APP_ENV.strip().lower() == "production":
