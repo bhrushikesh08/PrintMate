@@ -64,10 +64,12 @@ export const AdminDashboardPage: React.FC = () => {
   const [rejectReason, setRejectReason] = useState("Document unclear or invalid print request");
 
   const loadData = useCallback(async () => {
-    const auth = getStoredAuth();
-    if (!auth) {
-      navigate("/admin/login");
-      return;
+    if (!getStoredAuth()) {
+      const restored = await api.restoreSession();
+      if (!restored) {
+        navigate("/admin/login");
+        return;
+      }
     }
     try {
       const data = await api.getAdminDashboard();
@@ -84,7 +86,7 @@ export const AdminDashboardPage: React.FC = () => {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load dashboard.";
       if (msg.toLowerCase().includes("not authenticated") || msg.includes("401")) {
-        api.logoutAdmin();
+        await api.logoutAdmin();
         navigate("/admin/login");
         return;
       }
@@ -193,8 +195,7 @@ export const AdminDashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                api.logoutAdmin();
-                navigate("/admin/login");
+                void api.logoutAdmin().then(() => navigate("/admin/login"));
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
             >

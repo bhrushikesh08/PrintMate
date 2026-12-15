@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.deps import get_current_agent
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import limit_agent_register
 from app.core.security import create_jwt_token, generate_secure_token, hash_token_sha256
 from app.models.agent import DesktopAgent, Printer
 from app.models.enums import (
@@ -64,7 +65,7 @@ def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
     return dt.astimezone(timezone.utc)
 
 
-@router.post("/register", response_model=AgentRegisterResponse)
+@router.post("/register", response_model=AgentRegisterResponse, dependencies=[Depends(limit_agent_register)])
 def register_agent(
     payload: AgentRegisterRequest,
     request: Request,
@@ -413,6 +414,8 @@ def download_job_document(
     job = _get_agent_claimed_job(db, job_id, agent, x_claim_token)
     if not job.order or not job.order.document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    if job.order.document.purged_at is not None:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Document has expired and been purged.")
 
     pdf_bytes = get_storage_backend().get_bytes(job.order.document.storage_key)
     safe_name = job.order.document.original_filename.replace('"', "")

@@ -20,7 +20,7 @@ def test_admin_login_and_rbac(client: TestClient) -> None:
     )
     assert r_forbidden.status_code == 403
 
-    # Admin login succeeds
+    # Admin login succeeds, sets httpOnly cookie, and omits refresh_token from JSON
     admin_login = client.post(
         "/api/auth/login",
         json={"username_or_email": "admin@printmate.local", "password": "AdminPass123!"},
@@ -28,14 +28,16 @@ def test_admin_login_and_rbac(client: TestClient) -> None:
     assert admin_login.status_code == 200
     body = admin_login.json()
     assert body["user"]["role"] == "ADMIN"
+    assert "refresh_token" not in body
+    set_cookie_hdr = admin_login.headers.get("set-cookie", "")
+    assert "printmate_refresh=" in set_cookie_hdr
+    assert "httponly" in set_cookie_hdr.lower()
 
-    # Refresh token works
-    refresh_resp = client.post(
-        "/api/auth/refresh",
-        json={"refresh_token": body["refresh_token"]},
-    )
+    # Refresh token works using httpOnly cookie
+    refresh_resp = client.post("/api/auth/refresh")
     assert refresh_resp.status_code == 200
     assert refresh_resp.json()["access_token"]
+    assert "refresh_token" not in refresh_resp.json()
 
     # Admin can access dashboard
     dash = client.get(
@@ -44,6 +46,11 @@ def test_admin_login_and_rbac(client: TestClient) -> None:
     )
     assert dash.status_code == 200
     assert dash.json()["printer_status"]["indicator"] == "AGENT_DISCONNECTED"
+
+    # Logout clears cookie; subsequent refresh returns 401
+    logout_resp = client.post("/api/auth/logout")
+    assert logout_resp.status_code == 200
+    assert client.post("/api/auth/refresh").status_code == 401
 
 
 def test_invalid_login_rejected(client: TestClient) -> None:

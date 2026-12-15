@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { UploadOrderForm } from "../components/UploadOrderForm";
 import { AdminDashboardPage } from "../pages/AdminDashboardPage";
 import { TrackOrderPage } from "../pages/TrackOrderPage";
-import { api } from "../services/api";
+import { api, setStoredAuth } from "../services/api";
 
 describe("Customer UploadOrderForm", () => {
   it("validates non-PDF upload and hides duplex when printer does not support it", async () => {
@@ -109,10 +109,7 @@ describe("Customer UploadOrderForm", () => {
 
 describe("Mother's Admin Dashboard & Order Tracking", () => {
   it("renders printer status, order cards, and requires confirmation before printing", async () => {
-    localStorage.setItem(
-      "printmate_admin_tokens",
-      JSON.stringify({ access_token: "tok", refresh_token: "ref" })
-    );
+    setStoredAuth({ access_token: "tok" });
 
     vi.spyOn(api, "getAdminDashboard").mockResolvedValue({
       counts: {
@@ -257,5 +254,28 @@ describe("Mother's Admin Dashboard & Order Tracking", () => {
       expect(screen.getByText("hall_ticket.pdf")).toBeInTheDocument();
       expect(screen.getAllByText("Completed").length).toBeGreaterThan(0);
     });
+  });
+
+  it("restores session via httpOnly cookie /auth/refresh without localStorage", async () => {
+    setStoredAuth(null);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          access_token: "fresh-access-tok",
+          token_type: "bearer",
+          expires_in: 3600,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const ok = await api.restoreSession();
+    expect(ok).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("/auth/refresh"),
+      expect.objectContaining({ method: "POST", credentials: "include" })
+    );
+    expect(localStorage.length).toBe(0);
+    setStoredAuth(null);
   });
 });

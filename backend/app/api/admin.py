@@ -202,6 +202,8 @@ def admin_preview_document_page(
     )
     if not order or not order.document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    if order.document.purged_at is not None:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Document has expired and been purged.")
     pdf_bytes = get_storage_backend().get_bytes(order.document.storage_key)
     png_bytes = render_pdf_page_png(pdf_bytes, page_number, dpi=140)
     return Response(
@@ -224,6 +226,8 @@ def admin_stream_document_pdf(
     )
     if not order or not order.document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    if order.document.purged_at is not None:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Document has expired and been purged.")
     pdf_bytes = get_storage_backend().get_bytes(order.document.storage_key)
     safe_name = order.document.original_filename.replace('"', "")
     return Response(

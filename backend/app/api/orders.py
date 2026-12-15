@@ -126,6 +126,8 @@ def preview_customer_order_page(
     order = get_customer_order_by_token(db, order_code, resolved_token)
     if not order.document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    if order.document.purged_at is not None:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Document has expired and been purged.")
     storage = get_storage_backend()
     pdf_bytes = storage.get_bytes(order.document.storage_key)
     png_bytes = render_pdf_page_png(pdf_bytes, page_number, dpi=110)

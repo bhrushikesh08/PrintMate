@@ -51,10 +51,17 @@ class Settings(BaseSettings):
     INITIAL_ADMIN_PASSWORD: str = DEFAULT_INITIAL_ADMIN_PASSWORD
     INITIAL_ADMIN_NAME: str = "PrintMate Operator"
 
-    # Rate Limiting
+    # Rate Limiting & Proxy
     RATE_LIMIT_UPLOAD_PER_MINUTE: int = 10
     RATE_LIMIT_LOGIN_PER_MINUTE: int = 10
+    RATE_LIMIT_REFRESH_PER_MINUTE: int = 20
+    RATE_LIMIT_AGENT_REGISTER_PER_MINUTE: int = 20
     RATE_LIMIT_ENABLED: bool = True
+    TRUST_PROXY_HEADERS: bool = False
+
+    # Retention & Auth Cookie
+    DOCUMENT_RETENTION_HOURS: int = 24
+    REFRESH_COOKIE_SAMESITE: str = "auto"  # "auto", "lax", "none", or "strict"
 
     # Agent health threshold & job lifecycle
     AGENT_OFFLINE_THRESHOLD_SECONDS: int = 45

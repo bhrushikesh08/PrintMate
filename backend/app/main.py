@@ -1,4 +1,5 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,10 +9,25 @@ from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.logging import configure_logging, get_logger
 from app.services.auth_service import ensure_initial_admin
+from app.services.retention_service import purge_documents
 
 settings = get_settings()
 configure_logging("DEBUG" if settings.DEBUG else "INFO")
 logger = get_logger("printmate.api")
+
+RETENTION_INTERVAL_SECONDS = 15 * 60
+
+
+async def _retention_loop() -> None:
+    while True:
+        await asyncio.sleep(RETENTION_INTERVAL_SECONDS)
+        db = SessionLocal()
+        try:
+            purge_documents(db)
+        except Exception:
+            logger.exception("Periodic document retention purge failed")
+        finally:
+            db.close()
 
 
 @asynccontextmanager
@@ -27,9 +43,17 @@ async def lifespan(_: FastAPI):
                 "Initial admin user created",
                 extra={"extra_data": {"email": created_admin.email}},
             )
+        purge_documents(db)
     finally:
         db.close()
-    yield
+
+    retention_task = asyncio.create_task(_retention_loop())
+    try:
+        yield
+    finally:
+        retention_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await retention_task
 
 
 app = FastAPI(

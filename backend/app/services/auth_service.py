@@ -39,7 +39,7 @@ def authenticate_user(db: Session, username_or_email: str, password: str) -> Use
     return user
 
 
-def issue_user_tokens(user: User) -> TokenResponse:
+def issue_user_tokens(user: User) -> tuple[TokenResponse, str]:
     settings = get_settings()
     access_delta = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     refresh_delta = timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
@@ -56,15 +56,15 @@ def issue_user_tokens(user: User) -> TokenResponse:
         token_type="refresh",
         expires_delta=refresh_delta,
     )
-    return TokenResponse(
+    token_response = TokenResponse(
         access_token=access_token,
-        refresh_token=refresh_token,
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         user=UserOut.model_validate(user),
     )
+    return token_response, refresh_token
 
 
-def refresh_user_tokens(db: Session, refresh_token: str) -> TokenResponse:
+def refresh_user_tokens(db: Session, refresh_token: str) -> tuple[TokenResponse, str]:
     try:
         payload = decode_jwt_token(refresh_token)
     except jwt.PyJWTError as exc:

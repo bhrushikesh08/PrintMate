@@ -100,6 +100,7 @@ class Document(Base):
     page_count: Mapped[int] = mapped_column(Integer, nullable=False)
     pdf_metadata_json: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     is_validated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    purged_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     order: Mapped["Order"] = relationship("Order", back_populates="document")

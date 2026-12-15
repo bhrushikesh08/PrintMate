@@ -38,13 +38,38 @@ class InMemoryRateLimiter:
 rate_limiter = InMemoryRateLimiter()
 
 
+def get_client_ip(request: Request) -> str:
+    settings = get_settings()
+    if settings.TRUST_PROXY_HEADERS:
+        xff = request.headers.get("x-forwarded-for")
+        if xff:
+            first_hop = xff.split(",")[0].strip()
+            if first_hop:
+                return first_hop
+    return request.client.host if request.client else "unknown"
+
+
 def limit_login(request: Request) -> None:
     settings = get_settings()
-    ip = request.client.host if request.client else "unknown"
+    ip = get_client_ip(request)
     rate_limiter.check(f"login:{ip}", settings.RATE_LIMIT_LOGIN_PER_MINUTE, 60)
 
 
 def limit_upload(request: Request) -> None:
     settings = get_settings()
-    ip = request.client.host if request.client else "unknown"
+    ip = get_client_ip(request)
     rate_limiter.check(f"upload:{ip}", settings.RATE_LIMIT_UPLOAD_PER_MINUTE, 60)
+
+
+def limit_refresh(request: Request) -> None:
+    settings = get_settings()
+    ip = get_client_ip(request)
+    rate_limiter.check(f"refresh:{ip}", settings.RATE_LIMIT_REFRESH_PER_MINUTE, 60)
+
+
+def limit_agent_register(request: Request) -> None:
+    settings = get_settings()
+    ip = get_client_ip(request)
+    rate_limiter.check(
+        f"agent_register:{ip}", settings.RATE_LIMIT_AGENT_REGISTER_PER_MINUTE, 60
+    )

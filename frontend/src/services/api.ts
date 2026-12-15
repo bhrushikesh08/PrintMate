@@ -11,29 +11,50 @@ import {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "/api";
 
-const TOKEN_STORAGE_KEY = "printmate_admin_tokens";
-
-interface StoredTokens {
+interface InMemoryAuth {
   access_token: string;
-  refresh_token: string;
   user?: AdminUser;
 }
 
-export function getStoredAuth(): StoredTokens | null {
-  try {
-    const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as StoredTokens) : null;
-  } catch {
-    return null;
-  }
+let inMemoryAuth: InMemoryAuth | null = null;
+let pendingRefreshPromise: Promise<boolean> | null = null;
+
+export function getStoredAuth(): InMemoryAuth | null {
+  return inMemoryAuth;
 }
 
-export function setStoredAuth(data: StoredTokens | null): void {
-  if (!data) {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    return;
+export function setStoredAuth(data: InMemoryAuth | null): void {
+  inMemoryAuth = data;
+}
+
+async function refreshSessionFromCookie(): Promise<boolean> {
+  if (pendingRefreshPromise) {
+    return pendingRefreshPromise;
   }
-  localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(data));
+  pendingRefreshPromise = (async () => {
+    try {
+      const refreshResp = await fetch(`${API_BASE}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!refreshResp.ok) {
+        inMemoryAuth = null;
+        return false;
+      }
+      const nextTokens = await refreshResp.json();
+      inMemoryAuth = {
+        access_token: nextTokens.access_token,
+        user: nextTokens.user ?? inMemoryAuth?.user,
+      };
+      return true;
+    } catch {
+      inMemoryAuth = null;
+      return false;
+    } finally {
+      pendingRefreshPromise = null;
+    }
+  })();
+  return pendingRefreshPromise;
 }
 
 async function parseErrorMessage(response: Response): Promise<string> {
@@ -52,29 +73,21 @@ async function parseErrorMessage(response: Response): Promise<string> {
 }
 
 async function adminFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const auth = getStoredAuth();
-  if (!auth?.access_token) {
-    throw new Error("Not authenticated");
+  if (!inMemoryAuth?.access_token) {
+    const restored = await refreshSessionFromCookie();
+    if (!restored || !inMemoryAuth?.access_token) {
+      throw new Error("Not authenticated");
+    }
   }
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${auth.access_token}`);
+  headers.set("Authorization", `Bearer ${inMemoryAuth.access_token}`);
 
   let resp = await fetch(`${API_BASE}${path}`, { ...init, headers });
 
-  if (resp.status === 401 && auth.refresh_token) {
-    const refreshResp = await fetch(`${API_BASE}/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: auth.refresh_token }),
-    });
-    if (refreshResp.ok) {
-      const nextTokens = await refreshResp.json();
-      setStoredAuth({
-        access_token: nextTokens.access_token,
-        refresh_token: nextTokens.refresh_token,
-        user: nextTokens.user ?? auth.user,
-      });
-      headers.set("Authorization", `Bearer ${nextTokens.access_token}`);
+  if (resp.status === 401) {
+    const refreshed = await refreshSessionFromCookie();
+    if (refreshed && inMemoryAuth?.access_token) {
+      headers.set("Authorization", `Bearer ${inMemoryAuth.access_token}`);
       resp = await fetch(`${API_BASE}${path}`, { ...init, headers });
     } else {
       setStoredAuth(null);
@@ -139,6 +152,7 @@ export const api = {
   async loginAdmin(usernameOrEmail: string, password: string): Promise<AdminUser> {
     const resp = await fetch(`${API_BASE}/auth/login`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username_or_email: usernameOrEmail, password }),
     });
@@ -149,14 +163,26 @@ export const api = {
     }
     setStoredAuth({
       access_token: data.access_token,
-      refresh_token: data.refresh_token,
       user: data.user,
     });
     return data.user;
   },
 
-  logoutAdmin(): void {
+  async restoreSession(): Promise<boolean> {
+    if (inMemoryAuth?.access_token) return true;
+    return refreshSessionFromCookie();
+  },
+
+  async logoutAdmin(): Promise<void> {
     setStoredAuth(null);
+    try {
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // ignore network errors on logout
+    }
   },
 
   async getAdminDashboard(): Promise<AdminDashboardData> {
