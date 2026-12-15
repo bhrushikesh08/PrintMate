@@ -221,4 +221,14 @@ export const api = {
     if (!resp.ok) throw new Error(await parseErrorMessage(resp));
     return resp.json();
   },
+
+  async retryOrder(orderId: string, confirmed: boolean): Promise<AdminOrderDetail> {
+    const resp = await adminFetch(`/admin/orders/${orderId}/retry`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmed }),
+    });
+    if (!resp.ok) throw new Error(await parseErrorMessage(resp));
+    return resp.json();
+  },
 };

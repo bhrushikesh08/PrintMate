@@ -56,8 +56,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_LOGIN_PER_MINUTE: int = 10
     RATE_LIMIT_ENABLED: bool = True
 
-    # Agent health threshold
+    # Agent health threshold & job lifecycle
     AGENT_OFFLINE_THRESHOLD_SECONDS: int = 45
+    MAX_JOB_ATTEMPTS: int = 3
+    STALE_CLAIM_SECONDS: int = 300
 
     @property
     def max_upload_size_bytes(self) -> int:

@@ -142,6 +142,10 @@ class AdminRejectRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500)
 
 
+class AdminRetryRequest(BaseModel):
+    confirmed: bool = False
+
+
 class DocumentInspectResponse(BaseModel):
     filename: str
     file_size_bytes: int

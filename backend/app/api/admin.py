@@ -21,11 +21,13 @@ from app.schemas.order import (
     AdminOrderCard,
     AdminOrderDetail,
     AdminRejectRequest,
+    AdminRetryRequest,
 )
 from app.services.audit_service import log_audit_event
 from app.services.order_service import (
     approve_order,
     reject_order,
+    retry_failed_order,
     to_admin_order_card,
     to_admin_order_detail,
 )
@@ -268,6 +270,24 @@ def admin_reject_order(
         order_id=order_id,
         admin_user=admin_user,
         reason=payload.reason,
+        ip_address=request.client.host if request.client else None,
+    )
+    return to_admin_order_detail(order)
+
+
+@router.post("/orders/{order_id}/retry", response_model=AdminOrderDetail)
+def admin_retry_order(
+    order_id: UUID,
+    payload: AdminRetryRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminOrderDetail:
+    order = retry_failed_order(
+        db,
+        order_id=order_id,
+        admin_user=admin_user,
+        confirmed=payload.confirmed,
         ip_address=request.client.host if request.client else None,
     )
     return to_admin_order_detail(order)

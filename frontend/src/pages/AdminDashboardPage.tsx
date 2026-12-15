@@ -59,6 +59,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const [previewOrder, setPreviewOrder] = useState<AdminOrderCard | null>(null);
   const [confirmPrintOrder, setConfirmPrintOrder] = useState<AdminOrderCard | null>(null);
+  const [confirmRetryOrder, setConfirmRetryOrder] = useState<AdminOrderCard | null>(null);
   const [rejectOrderTarget, setRejectOrderTarget] = useState<AdminOrderCard | null>(null);
   const [rejectReason, setRejectReason] = useState("Document unclear or invalid print request");
 
@@ -141,6 +142,20 @@ export const AdminDashboardPage: React.FC = () => {
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not reject order.");
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleConfirmRetry = async () => {
+    if (!confirmRetryOrder) return;
+    setActionBusyId(confirmRetryOrder.id);
+    try {
+      await api.retryOrder(confirmRetryOrder.id, true);
+      setConfirmRetryOrder(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not retry order.");
     } finally {
       setActionBusyId(null);
     }
@@ -401,6 +416,19 @@ export const AdminDashboardPage: React.FC = () => {
                         </button>
                       )}
 
+                      {(order.status === "FAILED" || order.status === "UNKNOWN") &&
+                        order.spooler_job_id === null && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmRetryOrder(order)}
+                            className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                          >
+                            <RefreshCw className="h-4 w-4" />
+                            Retry Print
+                          </button>
+                        )}
+
                       {canApproveOrPrint && (
                         <button
                           type="button"
@@ -574,6 +602,36 @@ export const AdminDashboardPage: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Confirm Retry Modal */}
+      {confirmRetryOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <h2 className="text-xl font-extrabold text-navy-900">Confirm Print Retry</h2>
+            <p className="mt-2 text-sm text-slate-600">
+              No Windows spooler job ID was recorded for {confirmRetryOrder.order_code}. Re-queue{" "}
+              <strong>{confirmRetryOrder.original_filename}</strong> for printing?
+            </p>
+            <div className="mt-6 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmRetryOrder(null)}
+                className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-navy-900 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionBusyId === confirmRetryOrder.id}
+                onClick={() => void handleConfirmRetry()}
+                className="flex-1 rounded-xl bg-amber-600 px-4 py-3 text-sm font-extrabold text-white hover:bg-amber-700 disabled:bg-slate-300"
+              >
+                Yes, Retry Print
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

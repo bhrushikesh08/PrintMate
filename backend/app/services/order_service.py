@@ -1,5 +1,5 @@
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID, uuid4
 
@@ -603,18 +603,181 @@ def reject_order(
     return order
 
 
+def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def retry_failed_order(
+    db: Session,
+    *,
+    order_id: UUID,
+    admin_user: User,
+    confirmed: bool,
+    ip_address: Optional[str],
+) -> Order:
+    if not confirmed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Operator confirmation is required before retrying a print job.",
+        )
+
+    order = (
+        db.execute(
+            select(Order)
+            .options(
+                joinedload(Order.customer),
+                joinedload(Order.document),
+                joinedload(Order.print_settings),
+                joinedload(Order.print_jobs),
+                joinedload(Order.status_history),
+            )
+            .where(Order.id == order_id)
+        )
+        .unique()
+        .scalar_one_or_none()
+    )
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found.")
+
+    if order.status not in (OrderStatus.FAILED, OrderStatus.UNKNOWN):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Only FAILED or UNKNOWN orders can be retried (current status: {order.status.value}).",
+        )
+
+    latest_job = (
+        sorted(order.print_jobs, key=lambda j: j.created_at)[-1]
+        if order.print_jobs
+        else None
+    )
+    if latest_job and latest_job.spooler_job_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Previous job reached the Windows Print Spooler (spooler_job_id present). Check the physical printer before creating a new order.",
+        )
+
+    now = datetime.now(timezone.utc)
+    if latest_job:
+        latest_job.status = PrintJobStatus.QUEUED
+        latest_job.attempt_count = 0
+        latest_job.claim_token = None
+        latest_job.agent_id = None
+        latest_job.error_code = None
+        latest_job.error_message = None
+        latest_job.claimed_at = None
+        latest_job.updated_at = now
+    else:
+        db.add(PrintJob(order_id=order.id, status=PrintJobStatus.QUEUED, attempt_count=0))
+
+    record_status_transition(
+        db,
+        order,
+        OrderStatus.QUEUED,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        note="Operator confirmed retry of failed/unknown job without spooler ID.",
+    )
+    log_audit_event(
+        db,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        action="ORDER_RETRY_QUEUED",
+        resource_type="Order",
+        resource_id=order.order_code,
+        ip_address=ip_address,
+        details={"previous_job_id": str(latest_job.id) if latest_job else None},
+    )
+    db.commit()
+    db.refresh(order)
+    return order
+
+
 def claim_next_queued_job(db: Session, agent_id: UUID) -> Optional[PrintJob]:
     """
-    Atomically claims the oldest QUEUED PrintJob for a desktop agent.
-    Uses conditional UPDATE ... WHERE status = 'QUEUED' to prevent two polls or workers
-    from ever claiming the same job twice.
+    1. Releases stale CLAIMED jobs older than STALE_CLAIM_SECONDS back to QUEUED.
+    2. Fails any QUEUED jobs that have already reached MAX_JOB_ATTEMPTS.
+    3. Atomically claims the oldest QUEUED PrintJob with attempt_count < MAX_JOB_ATTEMPTS.
     """
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    stale_cutoff = now - timedelta(seconds=settings.STALE_CLAIM_SECONDS)
+
+    # 1. Release stale CLAIMED jobs (never acknowledged, so order remains QUEUED)
+    claimed_jobs = (
+        db.execute(select(PrintJob).where(PrintJob.status == PrintJobStatus.CLAIMED))
+        .scalars()
+        .all()
+    )
+    released_any = False
+    for job in claimed_jobs:
+        claimed_at = _as_utc(job.claimed_at)
+        if claimed_at is not None and claimed_at < stale_cutoff:
+            res = db.execute(
+                update(PrintJob)
+                .where(
+                    PrintJob.id == job.id,
+                    PrintJob.status == PrintJobStatus.CLAIMED,
+                )
+                .values(
+                    status=PrintJobStatus.QUEUED,
+                    claim_token=None,
+                    agent_id=None,
+                    error_code="STALE_CLAIM_RECLAIMED",
+                    updated_at=now,
+                )
+            )
+            if res.rowcount == 1:
+                released_any = True
+    if released_any:
+        db.commit()
+
+    # 2. Fail any QUEUED jobs at or above MAX_JOB_ATTEMPTS
+    capped_jobs = (
+        db.execute(
+            select(PrintJob)
+            .options(joinedload(PrintJob.order).joinedload(Order.status_history))
+            .join(Order, Order.id == PrintJob.order_id)
+            .where(
+                PrintJob.status == PrintJobStatus.QUEUED,
+                Order.status == OrderStatus.QUEUED,
+                PrintJob.attempt_count >= settings.MAX_JOB_ATTEMPTS,
+            )
+        )
+        .unique()
+        .scalars()
+        .all()
+    )
+    if capped_jobs:
+        for capped in capped_jobs:
+            capped.status = PrintJobStatus.FAILED
+            capped.claim_token = None
+            capped.error_code = "MAX_ATTEMPTS"
+            capped.error_message = (
+                f"Job reached maximum claim attempts ({settings.MAX_JOB_ATTEMPTS}) without completion."
+            )
+            capped.updated_at = now
+            if capped.order and capped.order.status == OrderStatus.QUEUED:
+                record_status_transition(
+                    db,
+                    capped.order,
+                    OrderStatus.FAILED,
+                    actor_type=ActorType.SYSTEM,
+                    note="Print job failed after reaching MAX_ATTEMPTS.",
+                )
+        db.commit()
+
+    # 3. Select oldest eligible QUEUED job under the attempt cap
     candidate = db.execute(
         select(PrintJob)
         .join(Order, Order.id == PrintJob.order_id)
         .where(
             PrintJob.status == PrintJobStatus.QUEUED,
             Order.status == OrderStatus.QUEUED,
+            PrintJob.attempt_count < settings.MAX_JOB_ATTEMPTS,
         )
         .order_by(PrintJob.created_at.asc())
         .limit(1)
@@ -624,7 +787,6 @@ def claim_next_queued_job(db: Session, agent_id: UUID) -> Optional[PrintJob]:
         return None
 
     claim_token = generate_secure_token(24)
-    now = datetime.now(timezone.utc)
 
     res = db.execute(
         update(PrintJob)
