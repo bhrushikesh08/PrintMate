@@ -7,7 +7,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import DEFAULT_INITIAL_ADMIN_PASSWORD, get_settings
+from app.core.logging import get_logger
 from app.core.security import (
     create_jwt_token,
     decode_jwt_token,
@@ -94,6 +95,9 @@ def refresh_user_tokens(db: Session, refresh_token: str) -> TokenResponse:
     return issue_user_tokens(user)
 
 
+logger = get_logger("printmate.auth")
+
+
 def ensure_initial_admin(db: Session) -> Optional[User]:
     settings = get_settings()
     existing_admin = db.execute(
@@ -102,10 +106,17 @@ def ensure_initial_admin(db: Session) -> Optional[User]:
     if existing_admin:
         return None
 
+    password = settings.INITIAL_ADMIN_PASSWORD
+    if len(password) < 12 or password == DEFAULT_INITIAL_ADMIN_PASSWORD:
+        logger.warning(
+            "Skipping automatic admin seeding: INITIAL_ADMIN_PASSWORD must be at least 12 characters and not the default."
+        )
+        return None
+
     admin_user = User(
         email=settings.INITIAL_ADMIN_EMAIL.strip().lower(),
         username="admin",
-        password_hash=hash_password(settings.INITIAL_ADMIN_PASSWORD),
+        password_hash=hash_password(password),
         full_name=settings.INITIAL_ADMIN_NAME,
         role=UserRole.ADMIN,
         is_active=True,

@@ -1,7 +1,11 @@
 from functools import lru_cache
 from typing import List
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_SECRET_KEY = "dev-only-insecure-secret-key-please-override-in-env-32chars"
+DEFAULT_BOOTSTRAP_SECRET = "dev-agent-bootstrap-secret-change-me"
+DEFAULT_INITIAL_ADMIN_PASSWORD = "ChangeMeStrongPassword123!"
 
 
 class Settings(BaseSettings):
@@ -16,14 +20,12 @@ class Settings(BaseSettings):
     DEBUG: bool = False
 
     # Security & JWT
-    SECRET_KEY: str = Field(
-        default="dev-only-insecure-secret-key-please-override-in-env-32chars"
-    )
+    SECRET_KEY: str = Field(default=DEFAULT_SECRET_KEY)
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     AGENT_TOKEN_EXPIRE_MINUTES: int = 15
-    PRINTMATE_BOOTSTRAP_SECRET: str = "dev-agent-bootstrap-secret-change-me"
+    PRINTMATE_BOOTSTRAP_SECRET: str = DEFAULT_BOOTSTRAP_SECRET
 
     # Database
     DATABASE_URL: str = "sqlite:///./printmate_dev.db"
@@ -46,7 +48,7 @@ class Settings(BaseSettings):
 
     # Initial Admin Seed
     INITIAL_ADMIN_EMAIL: str = "admin@printmate.local"
-    INITIAL_ADMIN_PASSWORD: str = "ChangeMeStrongPassword123!"
+    INITIAL_ADMIN_PASSWORD: str = DEFAULT_INITIAL_ADMIN_PASSWORD
     INITIAL_ADMIN_NAME: str = "PrintMate Operator"
 
     # Rate Limiting
@@ -71,6 +73,31 @@ class Settings(BaseSettings):
         if len(v) < 16:
             raise ValueError("SECRET_KEY must be at least 16 characters")
         return v
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        if self.APP_ENV.strip().lower() == "production":
+            if len(self.SECRET_KEY) < 32 or self.SECRET_KEY == DEFAULT_SECRET_KEY:
+                raise ValueError(
+                    "SECRET_KEY must be at least 32 characters and not the default value when APP_ENV=production."
+                )
+            if (
+                len(self.PRINTMATE_BOOTSTRAP_SECRET) < 32
+                or self.PRINTMATE_BOOTSTRAP_SECRET == DEFAULT_BOOTSTRAP_SECRET
+            ):
+                raise ValueError(
+                    "PRINTMATE_BOOTSTRAP_SECRET must be at least 32 characters and not the default value when APP_ENV=production."
+                )
+            if (
+                len(self.INITIAL_ADMIN_PASSWORD) < 12
+                or self.INITIAL_ADMIN_PASSWORD == DEFAULT_INITIAL_ADMIN_PASSWORD
+            ):
+                raise ValueError(
+                    "INITIAL_ADMIN_PASSWORD must be at least 12 characters and not the default value when APP_ENV=production."
+                )
+            if self.DEBUG:
+                raise ValueError("DEBUG must be false when APP_ENV=production.")
+        return self
 
 
 @lru_cache
