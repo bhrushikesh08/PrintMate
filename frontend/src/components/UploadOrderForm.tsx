@@ -102,6 +102,7 @@ export const UploadOrderForm: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<OrderCreateResponse | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [copyFallbackHint, setCopyFallbackHint] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(() => newId());
 
   useEffect(() => {
@@ -129,9 +130,43 @@ export const UploadOrderForm: React.FC = () => {
   const maxUploadMb = capabilities?.max_upload_size_mb ?? 25;
   const maxCopies = capabilities?.max_copies ?? 50;
 
+  const selectTrackingTokenFallback = () => {
+    setCopiedToken(false);
+    setCopyFallbackHint(true);
+    if (tokenCodeRef.current && typeof window.getSelection === "function") {
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(tokenCodeRef.current);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    }
+  };
+
+  const handleCopyToken = () => {
+    if (!orderResult) return;
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(orderResult.tracking_token)
+        .then(() => {
+          setCopyFallbackHint(false);
+          setCopiedToken(true);
+          setTimeout(() => setCopiedToken(false), 2000);
+        })
+        .catch(() => {
+          selectTrackingTokenFallback();
+        });
+      return;
+    }
+    selectTrackingTokenFallback();
+  };
+
   const handleFileChosen = async (file: File) => {
     setErrorMsg(null);
     setOrderResult(null);
+    setCopiedToken(false);
+    setCopyFallbackHint(false);
 
     if (!file.name.toLowerCase().endsWith(".pdf")) {
       setErrorMsg("Only PDF files are supported. Please select a .pdf document.");
@@ -273,33 +308,18 @@ export const UploadOrderForm: React.FC = () => {
             </code>
             <button
               type="button"
-              onClick={() => {
-                if (navigator.clipboard?.writeText) {
-                  void navigator.clipboard
-                    .writeText(orderResult.tracking_token)
-                    .then(() => {
-                      setCopiedToken(true);
-                      setTimeout(() => setCopiedToken(false), 2000);
-                    })
-                    .catch(() => {});
-                  return;
-                }
-                if (tokenCodeRef.current && typeof window.getSelection === "function") {
-                  const selection = window.getSelection();
-                  if (selection) {
-                    const range = document.createRange();
-                    range.selectNodeContents(tokenCodeRef.current);
-                    selection.removeAllRanges();
-                    selection.addRange(range);
-                  }
-                }
-              }}
+              onClick={handleCopyToken}
               className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-blue-50"
             >
               <Copy className="h-3.5 w-3.5" />
               {copiedToken ? "Copied" : "Copy Token"}
             </button>
           </div>
+          {copyFallbackHint && (
+            <p className="mt-2 text-xs font-medium text-brand-700">
+              Press and hold to copy
+            </p>
+          )}
         </div>
 
         <div className="mt-6 flex flex-wrap gap-3">

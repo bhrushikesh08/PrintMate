@@ -6,6 +6,7 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Optional
 
 from app_config import ensure_defaults, load_config, save_config
@@ -124,7 +125,7 @@ def main() -> int:
         get_settings.cache_clear()
 
         # 6. Start single-worker uvicorn in a background thread
-        server_holder: dict[str, uvicorn.Server] = {}
+        server_holder: dict[str, object] = {}
         server_ready_event = threading.Event()
 
         def _run_uvicorn() -> None:
@@ -134,6 +135,11 @@ def main() -> int:
                 logger.exception(
                     "Failed to import app.main - the backend is not bundled correctly"
                 )
+                server_holder["server"] = SimpleNamespace(
+                    started=False, should_exit=False, import_failed=True
+                )
+                server_ready_event.set()
+                return
             srv = uvicorn.Server(
                 uvicorn.Config(
                     "app.main:app",
@@ -161,12 +167,20 @@ def main() -> int:
 
         def _is_server_started() -> bool:
             srv = server_holder.get("server")
-            return bool(srv and srv.started)
+            return bool(srv and getattr(srv, "started", False))
+
+        def _has_import_failed() -> bool:
+            srv = server_holder.get("server")
+            return bool(srv and getattr(srv, "import_failed", False))
 
         def _wait_for_server(timeout_s: float = 30.0) -> bool:
             server_ready_event.wait(timeout=min(timeout_s, 10.0))
+            if _has_import_failed():
+                return False
             deadline = time.monotonic() + timeout_s
             while time.monotonic() < deadline:
+                if _has_import_failed():
+                    return False
                 if _is_server_started():
                     return True
                 if not server_thread.is_alive():
@@ -227,7 +241,7 @@ def main() -> int:
                 mock_service.stop()  # type: ignore[attr-defined]
             srv = server_holder.get("server")
             if srv is not None:
-                srv.should_exit = True
+                setattr(srv, "should_exit", True)
 
         tray = PrintMateTrayApp(
             root=root,
@@ -240,6 +254,7 @@ def main() -> int:
         tray.start_detached()
 
         admin_missing_retry = {"flag": False}
+        admin_missing_event = threading.Event()
 
         def _startup_browser_opener() -> None:
             if _wait_for_server(30.0):
@@ -250,10 +265,7 @@ def main() -> int:
                     cfg["first_run_complete"] = False
                     save_config(cfg)
                     admin_missing_retry["flag"] = True
-                    if tray.icon is not None:
-                        tray.icon.stop()
-                    _shutdown()
-                    root.after(0, root.quit)
+                    admin_missing_event.set()
                     return
                 if not cfg.get("first_run_complete"):
                     cfg["first_run_complete"] = True
@@ -265,6 +277,31 @@ def main() -> int:
                     "PrintMate Startup Error",
                     f"Web server failed to start on port {port}. Check logs for details.",
                 )
+
+        def _poll_admin_missing() -> None:
+            if not admin_missing_event.is_set():
+                root.after(250, _poll_admin_missing)
+                return
+            try:
+                if tray.icon is not None:
+                    try:
+                        tray.icon.stop()
+                    except Exception:
+                        logger.exception("Failed to stop tray icon during admin recovery")
+                _shutdown()
+                root.quit()
+            except Exception:
+                logger.exception("Failed during admin recovery; forcing exit")
+                try:
+                    _shutdown()
+                except Exception:
+                    pass
+                try:
+                    root.destroy()
+                except Exception:
+                    os._exit(1)
+
+        root.after(250, _poll_admin_missing)
 
         threading.Thread(
             target=_startup_browser_opener, name="PrintMateStartupCheck", daemon=True

@@ -199,7 +199,7 @@ def run_setup_wizard(
         if not existing_admin:
             p1 = pw_var.get()
             p2 = pw2_var.get()
-            if p1 == DEFAULT_INITIAL_ADMIN_PASSWORD:
+            if p1.strip().lower() == DEFAULT_INITIAL_ADMIN_PASSWORD.lower():
                 messagebox.showerror(
                     "Sample Password Not Allowed",
                     "That password is the built-in sample. Choose your own.",

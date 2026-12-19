@@ -120,8 +120,9 @@ describe("Customer UploadOrderForm", () => {
       status_message: "Ready",
     });
 
-    const originalDesc = Object.getOwnPropertyDescriptor(globalThis.crypto, "randomUUID");
-    Object.defineProperty(globalThis.crypto, "randomUUID", {
+    const cryptoProto = Object.getPrototypeOf(globalThis.crypto);
+    const originalDesc = Object.getOwnPropertyDescriptor(cryptoProto, "randomUUID");
+    Object.defineProperty(cryptoProto, "randomUUID", {
       value: undefined,
       configurable: true,
       writable: true,
@@ -139,9 +140,10 @@ describe("Customer UploadOrderForm", () => {
       });
     } finally {
       if (originalDesc) {
-        Object.defineProperty(globalThis.crypto, "randomUUID", originalDesc);
+        Object.defineProperty(cryptoProto, "randomUUID", originalDesc);
       }
     }
+    expect(typeof globalThis.crypto.randomUUID).toBe("function");
   });
 });
 

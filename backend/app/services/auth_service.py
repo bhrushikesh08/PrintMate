@@ -107,7 +107,10 @@ def ensure_initial_admin(db: Session) -> Optional[User]:
         return None
 
     password = settings.INITIAL_ADMIN_PASSWORD
-    if len(password) < 12 or password == DEFAULT_INITIAL_ADMIN_PASSWORD:
+    if (
+        len(password) < 12
+        or password.strip().lower() == DEFAULT_INITIAL_ADMIN_PASSWORD.lower()
+    ):
         logger.warning(
             "Skipping automatic admin seeding: INITIAL_ADMIN_PASSWORD must be at least 12 characters and not the default."
         )
