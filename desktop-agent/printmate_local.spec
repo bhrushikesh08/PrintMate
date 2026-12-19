@@ -1,8 +1,26 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
+
+_BACKEND_DIR = Path(SPECPATH).resolve().parent / 'backend'
+if not (_BACKEND_DIR / 'app' / 'main.py').is_file():
+    raise SystemExit(f'backend not found at {_BACKEND_DIR}')
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
+_app_modules = collect_submodules('app')
+if 'app.main' not in _app_modules:
+    raise SystemExit('backend package app was not collected - check _BACKEND_DIR')
 
 hiddenimports = (
     [
+        'app',
+        'app.main',
+        'app.core.config',
+        'app.core.spa',
+        'app.core.logging',
+        'app.services.embedded_agent',
         'win32print',
         'win32ui',
         'win32gui',
@@ -30,7 +48,7 @@ hiddenimports = (
         'ui.setup_wizard',
         'ui.tray',
     ]
-    + collect_submodules('app')
+    + _app_modules
     + collect_submodules('uvicorn')
     + collect_submodules('agent')
     + collect_submodules('printing')

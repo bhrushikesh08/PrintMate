@@ -18,6 +18,8 @@ htmlcov/
 node_modules/
 frontend/dist/
 frontend/.vite/
+desktop-agent/frontend_dist/
+installer/Output/
 *.tsbuildinfo
 *.local
 

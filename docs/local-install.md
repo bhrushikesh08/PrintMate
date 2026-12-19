@@ -14,6 +14,7 @@ PrintMate runs completely on your Windows shop computer (no internet, no cloud a
    - Choose your **Operator Dashboard Password** (at least 12 characters). **Write this down** — it cannot be reset from inside the app.
    - Keep **Port** at `8000` (unless port `8000` is already in use on your PC).
    - Click **Finish Setup**.
+4. The dashboard opens at `http://127.0.0.1:8000/admin` (or your chosen port) — sign in with username **`admin`** and the password you chose in the wizard.
 
 ## 3. Daily Shop Workflow
 - Look for the **PrintMate icon** in the Windows system tray (bottom-right near the clock).

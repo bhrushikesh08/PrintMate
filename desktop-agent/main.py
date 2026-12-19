@@ -8,10 +8,11 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
-from app_config import ensure_defaults, load_config
+from app_config import ensure_defaults, load_config, save_config
 from app_logging import configure_logging
 from app_paths import config_file, data_dir, db_file, frontend_dist, log_file, storage_dir, temp_dir
 from app_single_instance import acquire_single_instance
+from ui.setup_wizard import has_existing_admin, run_setup_wizard
 
 logger = logging.getLogger("printmate.launcher")
 
@@ -96,138 +97,199 @@ def main() -> int:
 
     cfg = ensure_defaults()
 
-    # 4. First-run setup wizard (or --setup)
-    if (not cfg.get("first_run_complete") or args.setup) and not args.headless:
-        from ui.setup_wizard import run_setup_wizard
+    wizard_error: Optional[str] = None
+    while True:
+        # 4. First-run setup wizard (or --setup)
+        if (not cfg.get("first_run_complete") or args.setup or wizard_error) and not args.headless:
+            completed, wizard_password, cfg = run_setup_wizard(
+                cfg, db_file(), error_message=wizard_error
+            )
+            wizard_error = None
+            if not completed:
+                logger.info("Setup wizard cancelled by user; exiting.")
+                return 0
+            if wizard_password:
+                os.environ["INITIAL_ADMIN_PASSWORD"] = wizard_password
+        else:
+            cfg = load_config() or cfg
 
-        completed, wizard_password, cfg = run_setup_wizard(cfg, db_file())
-        if not completed:
-            logger.info("Setup wizard cancelled by user; exiting.")
-            return 0
-        if wizard_password:
-            os.environ["INITIAL_ADMIN_PASSWORD"] = wizard_password
-    else:
-        cfg = load_config() or cfg
+        # 5. Export environment BEFORE importing anything from app.*
+        port = _export_environment(cfg, embedded_agent=not args.mock_printer)
 
-    # 5. Export environment BEFORE importing anything from app.*
-    port = _export_environment(cfg, embedded_agent=not args.mock_printer)
+        _ensure_backend_on_path()
+        import uvicorn
+        from app.core.config import get_settings
+        from app.services.embedded_agent import get_embedded_agent
 
-    _ensure_backend_on_path()
-    import uvicorn
-    from app.core.config import get_settings
-    from app.services.embedded_agent import get_embedded_agent
+        get_settings.cache_clear()
 
-    get_settings.cache_clear()
+        # 6. Start single-worker uvicorn in a background thread
+        server_holder: dict[str, uvicorn.Server] = {}
+        server_ready_event = threading.Event()
 
-    # 6. Start single-worker uvicorn in a background thread
-    server = uvicorn.Server(
-        uvicorn.Config(
-            "app.main:app",
-            host="0.0.0.0",
-            port=port,
-            workers=1,
-            log_config=None,
+        def _run_uvicorn() -> None:
+            try:
+                import app.main  # noqa: F401
+            except Exception:
+                logger.exception(
+                    "Failed to import app.main - the backend is not bundled correctly"
+                )
+            srv = uvicorn.Server(
+                uvicorn.Config(
+                    "app.main:app",
+                    host="0.0.0.0",
+                    port=port,
+                    workers=1,
+                    log_config=None,
+                )
+            )
+            server_holder["server"] = srv
+            server_ready_event.set()
+            srv.run()
+
+        server_thread = threading.Thread(
+            target=_run_uvicorn, name="PrintMateUvicorn", daemon=True
         )
-    )
-    server_thread = threading.Thread(target=server.run, name="PrintMateUvicorn", daemon=True)
-    server_thread.start()
+        server_thread.start()
 
-    mock_service: Optional[object] = None
+        mock_service: Optional[object] = None
 
-    def _get_service():
+        def _get_service():
+            if args.mock_printer:
+                return mock_service
+            return get_embedded_agent()
+
+        def _is_server_started() -> bool:
+            srv = server_holder.get("server")
+            return bool(srv and srv.started)
+
+        def _wait_for_server(timeout_s: float = 30.0) -> bool:
+            server_ready_event.wait(timeout=min(timeout_s, 10.0))
+            deadline = time.monotonic() + timeout_s
+            while time.monotonic() < deadline:
+                if _is_server_started():
+                    return True
+                if not server_thread.is_alive():
+                    return False
+                time.sleep(0.15)
+            return _is_server_started()
+
         if args.mock_printer:
-            return mock_service
-        return get_embedded_agent()
+            _wait_for_server(30.0)
+            from agent.config import AgentConfig
+            from agent.service import PrintMateAgentService
+            from communication.client import BackendClient
+            from printing.mock_provider import MockPrinterProvider
 
-    def _wait_for_server(timeout_s: float = 30.0) -> bool:
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            if server.started:
-                return True
-            if not server_thread.is_alive():
-                return False
-            time.sleep(0.15)
-        return server.started
+            mock_cfg = AgentConfig()
+            mock_service = PrintMateAgentService(
+                config=mock_cfg,
+                client=BackendClient(mock_cfg),
+                printer_provider=MockPrinterProvider(),
+            )
+            mock_service.start()
 
-    if args.mock_printer:
-        _wait_for_server(30.0)
-        from agent.config import AgentConfig
-        from agent.service import PrintMateAgentService
-        from communication.client import BackendClient
-        from printing.mock_provider import MockPrinterProvider
+        if args.headless:
+            if not _wait_for_server(30.0):
+                logger.error("Backend server failed to start within 30 seconds.")
+                return 1
+            try:
+                while server_thread.is_alive():
+                    time.sleep(1.0)
+            except KeyboardInterrupt:
+                pass
+            finally:
+                if mock_service is not None:
+                    mock_service.stop()  # type: ignore[attr-defined]
+                srv = server_holder.get("server")
+                if srv is not None:
+                    srv.should_exit = True
+                server_thread.join(timeout=5.0)
+            return 0
 
-        mock_cfg = AgentConfig()
-        mock_service = PrintMateAgentService(
-            config=mock_cfg,
-            client=BackendClient(mock_cfg),
-            printer_provider=MockPrinterProvider(),
+        # 7. Main thread: hidden Tk root + pystray icon in daemon thread
+        import tkinter as tk
+        from ui.app import PrintMateDesktopUI
+        from ui.tray import PrintMateTrayApp
+
+        root = tk.Tk()
+        root.withdraw()
+
+        status_window = PrintMateDesktopUI(
+            get_service=_get_service,
+            is_server_running=_is_server_started,
+            port=port,
+            parent_root=root,
         )
-        mock_service.start()
 
-    if args.headless:
-        if not _wait_for_server(30.0):
-            logger.error("Backend server failed to start within 30 seconds.")
-            return 1
-        try:
-            while server_thread.is_alive():
-                time.sleep(1.0)
-        except KeyboardInterrupt:
-            pass
-        finally:
+        def _shutdown() -> None:
             if mock_service is not None:
                 mock_service.stop()  # type: ignore[attr-defined]
-            server.should_exit = True
+            srv = server_holder.get("server")
+            if srv is not None:
+                srv.should_exit = True
+
+        tray = PrintMateTrayApp(
+            root=root,
+            status_window=status_window,
+            port=port,
+            get_service=_get_service,
+            is_server_running=_is_server_started,
+            on_exit=_shutdown,
+        )
+        tray.start_detached()
+
+        admin_missing_retry = {"flag": False}
+
+        def _startup_browser_opener() -> None:
+            if _wait_for_server(30.0):
+                if not has_existing_admin(db_file()):
+                    logger.error(
+                        "No ADMIN account exists in %s after server startup.", db_file()
+                    )
+                    cfg["first_run_complete"] = False
+                    save_config(cfg)
+                    admin_missing_retry["flag"] = True
+                    if tray.icon is not None:
+                        tray.icon.stop()
+                    _shutdown()
+                    root.after(0, root.quit)
+                    return
+                if not cfg.get("first_run_complete"):
+                    cfg["first_run_complete"] = True
+                    save_config(cfg)
+                webbrowser.open(f"http://127.0.0.1:{port}/admin")
+            else:
+                logger.error("Backend server did not start within 30 seconds.")
+                tray.notify_error(
+                    "PrintMate Startup Error",
+                    f"Web server failed to start on port {port}. Check logs for details.",
+                )
+
+        threading.Thread(
+            target=_startup_browser_opener, name="PrintMateStartupCheck", daemon=True
+        ).start()
+
+        try:
+            root.mainloop()
+        finally:
+            if tray.icon is not None:
+                try:
+                    tray.icon.stop()
+                except Exception:
+                    pass
+            _shutdown()
             server_thread.join(timeout=5.0)
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+        if admin_missing_retry["flag"]:
+            wizard_error = "The dashboard account was not created. Please try again."
+            args.setup = False
+            continue
         return 0
-
-    # 7. Main thread: hidden Tk root + pystray icon in daemon thread
-    import tkinter as tk
-    from ui.app import PrintMateDesktopUI
-    from ui.tray import PrintMateTrayApp
-
-    root = tk.Tk()
-    root.withdraw()
-
-    status_window = PrintMateDesktopUI(
-        get_service=_get_service,
-        is_server_running=lambda: bool(server.started),
-        port=port,
-        parent_root=root,
-    )
-
-    def _shutdown() -> None:
-        if mock_service is not None:
-            mock_service.stop()  # type: ignore[attr-defined]
-        server.should_exit = True
-
-    tray = PrintMateTrayApp(
-        root=root,
-        status_window=status_window,
-        port=port,
-        get_service=_get_service,
-        is_server_running=lambda: bool(server.started),
-        on_exit=_shutdown,
-    )
-    tray.start_detached()
-
-    def _startup_browser_opener() -> None:
-        if _wait_for_server(30.0):
-            webbrowser.open(f"http://127.0.0.1:{port}/admin")
-        else:
-            logger.error("Backend server did not start within 30 seconds.")
-            tray.notify_error(
-                "PrintMate Startup Error",
-                f"Web server failed to start on port {port}. Check logs for details.",
-            )
-
-    threading.Thread(target=_startup_browser_opener, name="PrintMateStartupCheck", daemon=True).start()
-
-    try:
-        root.mainloop()
-    finally:
-        _shutdown()
-        server_thread.join(timeout=5.0)
-    return 0
 
 
 if __name__ == "__main__":

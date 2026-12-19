@@ -6,7 +6,7 @@ import { api } from "../services/api";
 
 export const AdminLoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const [identifier, setIdentifier] = useState("");
+  const [identifier, setIdentifier] = useState("admin");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

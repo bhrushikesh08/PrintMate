@@ -8,6 +8,9 @@ from typing import Any, Dict, Optional, Tuple
 from agent.startup import set_windows_startup
 from app_config import save_config
 
+# Keep in sync with backend/app/core/config.py DEFAULT_INITIAL_ADMIN_PASSWORD
+DEFAULT_INITIAL_ADMIN_PASSWORD = "ChangeMeStrongPassword123!"
+
 
 def has_existing_admin(db_path: Path) -> bool:
     if not db_path.exists():
@@ -39,7 +42,9 @@ def is_port_free(port: int) -> bool:
 
 
 def run_setup_wizard(
-    cfg: Dict[str, Any], db_path: Path
+    cfg: Dict[str, Any],
+    db_path: Path,
+    error_message: Optional[str] = None,
 ) -> Tuple[bool, Optional[str], Dict[str, Any]]:
     """
     Displays the first-run setup wizard modally.
@@ -51,7 +56,10 @@ def run_setup_wizard(
 
     root = tk.Tk()
     root.title("PrintMate First-Time Setup")
-    root.geometry("480x440" if not existing_admin else "480x360")
+    base_h = 490 if not existing_admin else 360
+    if error_message:
+        base_h += 48
+    root.geometry(f"480x{base_h}")
     root.resizable(False, False)
     root.configure(bg="#F8FAFC")
 
@@ -74,6 +82,19 @@ def run_setup_wizard(
 
     body = tk.Frame(root, bg="#F8FAFC", padx=22, pady=18)
     body.pack(fill="both", expand=True)
+
+    if error_message:
+        err_box = tk.Frame(body, bg="#FEF2F2", bd=1, relief="solid", padx=10, pady=8)
+        err_box.pack(fill="x", pady=(0, 10))
+        tk.Label(
+            err_box,
+            text=error_message,
+            font=("Segoe UI", 9, "bold"),
+            fg="#991B1B",
+            bg="#FEF2F2",
+            wraplength=410,
+            justify="left",
+        ).pack(anchor="w")
 
     pw_var = tk.StringVar()
     pw2_var = tk.StringVar()
@@ -128,7 +149,22 @@ def run_setup_wizard(
             font=("Segoe UI", 8),
             fg="#B45309",
             bg="#F8FAFC",
-        ).pack(anchor="w", pady=(0, 12))
+        ).pack(anchor="w", pady=(0, 8))
+
+        tk.Label(
+            body,
+            text="Dashboard username: admin",
+            font=("Segoe UI", 9, "bold"),
+            fg="#0F1E3A",
+            bg="#F8FAFC",
+        ).pack(anchor="w")
+        tk.Label(
+            body,
+            text="You will use this with your password to sign in.",
+            font=("Segoe UI", 8),
+            fg="#475569",
+            bg="#F8FAFC",
+        ).pack(anchor="w", pady=(0, 10))
 
     port_row = tk.Frame(body, bg="#F8FAFC")
     port_row.pack(fill="x", pady=(4, 10))
@@ -163,6 +199,13 @@ def run_setup_wizard(
         if not existing_admin:
             p1 = pw_var.get()
             p2 = pw2_var.get()
+            if p1 == DEFAULT_INITIAL_ADMIN_PASSWORD:
+                messagebox.showerror(
+                    "Sample Password Not Allowed",
+                    "That password is the built-in sample. Choose your own.",
+                    parent=root,
+                )
+                return
             if len(p1) < 12:
                 messagebox.showerror(
                     "Weak Password",
@@ -199,7 +242,6 @@ def run_setup_wizard(
 
         cfg["port"] = port_num
         cfg["autostart"] = bool(autostart_var.get())
-        cfg["first_run_complete"] = True
         save_config(cfg)
 
         try:
