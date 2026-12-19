@@ -53,6 +53,10 @@ export const en = {
     confirmPrintMessage:
       "Please check the preview and printer status. Do you want to send this document to the Epson printer now?",
     confirmPrintAction: "Yes, Print Now",
+    markCompleted: "Mark as Completed",
+    confirmCompleteTitle: "Mark Order Completed",
+    confirmCompleteMessage: "Confirm this job is printed and handed to the customer.",
+    confirmCompleteAction: "Yes, mark completed",
     cancel: "Cancel",
   },
 } as const;

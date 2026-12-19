@@ -16,6 +16,7 @@ from app.models.user import Customer, User
 from app.schemas.agent import AgentResetEnrollmentResponse
 from app.schemas.order import (
     AdminApproveRequest,
+    AdminCompleteRequest,
     AdminDashboardCounts,
     AdminDashboardOut,
     AdminOrderCard,
@@ -26,6 +27,7 @@ from app.schemas.order import (
 from app.services.audit_service import log_audit_event
 from app.services.order_service import (
     approve_order,
+    mark_order_completed,
     reject_order,
     retry_failed_order,
     to_admin_order_card,
@@ -44,7 +46,8 @@ PRINTING_STATUSES = [
     OrderStatus.SUBMITTED_TO_SPOOLER,
     OrderStatus.SPOOLING,
 ]
-COMPLETED_STATUSES = [OrderStatus.SPOOLER_COMPLETED]
+AWAITING_COMPLETION_STATUSES = [OrderStatus.SPOOLER_COMPLETED]
+COMPLETED_STATUSES = [OrderStatus.COMPLETED]
 
 
 @router.get("/dashboard", response_model=AdminDashboardOut)
@@ -85,7 +88,10 @@ def get_admin_dashboard(
             )
             .where(
                 Order.status.in_(
-                    WAITING_STATUSES + PRINTING_STATUSES + [OrderStatus.FAILED, OrderStatus.UNKNOWN]
+                    WAITING_STATUSES
+                    + PRINTING_STATUSES
+                    + AWAITING_COMPLETION_STATUSES
+                    + [OrderStatus.FAILED, OrderStatus.UNKNOWN]
                 )
             )
             .order_by(Order.created_at.desc())
@@ -131,12 +137,15 @@ def list_admin_orders(
     elif scope == "active":
         stmt = stmt.where(
             Order.status.in_(
-                WAITING_STATUSES + PRINTING_STATUSES + [OrderStatus.FAILED, OrderStatus.UNKNOWN]
+                WAITING_STATUSES
+                + PRINTING_STATUSES
+                + AWAITING_COMPLETION_STATUSES
+                + [OrderStatus.FAILED, OrderStatus.UNKNOWN]
             )
         )
     elif scope == "completed":
         stmt = stmt.where(
-            Order.status.in_([OrderStatus.SPOOLER_COMPLETED, OrderStatus.REJECTED])
+            Order.status.in_(COMPLETED_STATUSES + [OrderStatus.REJECTED])
         )
 
     if search and search.strip():
@@ -292,6 +301,24 @@ def admin_retry_order(
         order_id=order_id,
         admin_user=admin_user,
         confirmed=payload.confirmed,
+        ip_address=request.client.host if request.client else None,
+    )
+    return to_admin_order_detail(order)
+
+
+@router.post("/orders/{order_id}/complete", response_model=AdminOrderDetail)
+def admin_complete_order(
+    order_id: UUID,
+    payload: AdminCompleteRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminOrderDetail:
+    order = mark_order_completed(
+        db,
+        order_id=order_id,
+        admin_user=admin_user,
+        note=payload.note,
         ip_address=request.client.host if request.client else None,
     )
     return to_admin_order_detail(order)

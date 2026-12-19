@@ -257,4 +257,17 @@ export const api = {
     if (!resp.ok) throw new Error(await parseErrorMessage(resp));
     return resp.json();
   },
+
+  async completeOrder(
+    orderId: string,
+    payload: { note?: string } = {}
+  ): Promise<AdminOrderDetail> {
+    const resp = await adminFetch(`/admin/orders/${orderId}/complete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) throw new Error(await parseErrorMessage(resp));
+    return resp.json();
+  },
 };

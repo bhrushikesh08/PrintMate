@@ -30,6 +30,7 @@ All endpoints require `Authorization: Bearer <admin_access_token>` (`ADMIN` role
 | `GET` | `/api/admin/orders/{order_id}/document/pdf` | Streams private PDF inline for embedded viewer. |
 | `POST` | `/api/admin/orders/{order_id}/approve` | Approves order (`start_print=true` & `confirmed=true` enqueues `PrintJob`). |
 | `POST` | `/api/admin/orders/{order_id}/reject` | Rejects order with reason. |
+| `POST` | `/api/admin/orders/{order_id}/complete` | Marks a printed (`SPOOLER_COMPLETED`, `FAILED`, or `UNKNOWN`) order as `COMPLETED` after handover. |
 
 ## Windows Desktop Agent
 All endpoints except `/register` and `/refresh` require `Authorization: Bearer <agent_access_token>` (`AGENT` role).

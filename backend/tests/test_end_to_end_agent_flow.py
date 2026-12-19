@@ -112,13 +112,26 @@ def test_real_agent_service_end_to_end_with_fastapi_backend(
     assert printed_req.page_numbers == [1, 3]
     assert list((tmp_path / "agent_tmp").glob("*.pdf")) == []
 
-    # 5. Customer tracker and Admin dashboard both reflect SPOOLER_COMPLETED
+    # 5. Customer tracker and Admin dashboard both reflect SPOOLER_COMPLETED until operator closes
     track = client.get(f"/api/orders/{order_code}/status?token={tracking_token}").json()
     assert track["status"] == "SPOOLER_COMPLETED"
 
     dash_after = client.get("/api/admin/dashboard", headers=admin_headers).json()
-    assert dash_after["counts"]["completed_orders"] == 1
+    assert dash_after["counts"]["completed_orders"] == 0
     assert dash_after["counts"]["waiting_for_approval"] == 0
+    assert any(o["order_code"] == order_code for o in dash_after["active_orders"])
+
+    complete_resp = client.post(
+        f"/api/admin/orders/{order_id}/complete",
+        headers=admin_headers,
+        json={},
+    )
+    assert complete_resp.status_code == 200
+    assert complete_resp.json()["status"] == "COMPLETED"
+
+    dash_closed = client.get("/api/admin/dashboard", headers=admin_headers).json()
+    assert dash_closed["counts"]["completed_orders"] == 1
+    assert not any(o["order_code"] == order_code for o in dash_closed["active_orders"])
 
 
 def test_admin_order_rejection_flow(client: TestClient) -> None:

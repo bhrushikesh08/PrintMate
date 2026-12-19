@@ -62,6 +62,13 @@ class Settings(BaseSettings):
     # Retention & Auth Cookie
     DOCUMENT_RETENTION_HOURS: int = 24
     REFRESH_COOKIE_SAMESITE: str = "auto"  # "auto", "lax", "none", or "strict"
+    REFRESH_COOKIE_SECURE: str = "auto"  # "auto", "always", or "never"
+
+    # Local Packaging & Embedded Agent
+    FRONTEND_DIST_DIR: str = ""
+    LOG_FILE: str = ""
+    EMBEDDED_AGENT: bool = False
+    AGENT_BACKEND_URL: str = "http://127.0.0.1:8000/api"
 
     # Agent health threshold & job lifecycle
     AGENT_OFFLINE_THRESHOLD_SECONDS: int = 45
@@ -94,6 +101,14 @@ class Settings(BaseSettings):
         raise ValueError(
             "APP_ENV must be one of: development, test, production"
         )
+
+    @field_validator("REFRESH_COOKIE_SECURE")
+    @classmethod
+    def validate_refresh_cookie_secure(cls, v: str) -> str:
+        value = v.strip().lower()
+        if value in ("auto", "always", "never"):
+            return value
+        raise ValueError("REFRESH_COOKIE_SECURE must be one of: auto, always, never")
 
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":

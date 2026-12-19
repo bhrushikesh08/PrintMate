@@ -69,11 +69,20 @@ def test_db_and_storage(tmp_path: Path) -> Generator[Session, None, None]:
         finally:
             session.close()
 
+    import app.main as main_mod
+
+    orig_session_local = main_mod.SessionLocal
+    orig_engine = main_mod.engine
+    main_mod.SessionLocal = TestingSessionLocal
+    main_mod.engine = engine
+
     app.dependency_overrides[get_db] = override_get_db
     try:
         yield db
     finally:
         app.dependency_overrides.clear()
+        main_mod.SessionLocal = orig_session_local
+        main_mod.engine = orig_engine
         db.close()
         engine.dispose()
 

@@ -155,6 +155,7 @@ describe("Mother's Admin Dashboard & Order Tracking", () => {
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
           completed_at: null,
+          delivered_at: null,
         },
       ],
     });
@@ -185,6 +186,7 @@ describe("Mother's Admin Dashboard & Order Tracking", () => {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       completed_at: null,
+      delivered_at: null,
       status_history: [],
     });
 
@@ -212,37 +214,69 @@ describe("Mother's Admin Dashboard & Order Tracking", () => {
   });
 
   it("displays order status updates on tracking page", async () => {
-    vi.spyOn(api, "getOrderStatus").mockResolvedValue({
-      order_code: "PM-20261214-TRK01",
-      status: "SPOOLER_COMPLETED",
-      customer_name: "Meena",
-      original_filename: "hall_ticket.pdf",
-      file_size_bytes: 15000,
-      page_count: 1,
-      print_settings: {
-        color_mode: "COLOR",
-        copies: 1,
-        paper_size: "A4",
-        sides: "SINGLE",
-        page_selection_type: "ALL",
-        page_range: null,
-        estimated_sheets: 1,
-      },
-      rejection_reason: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      completed_at: new Date().toISOString(),
-      status_history: [
-        {
-          from_status: "SPOOLING",
-          to_status: "SPOOLER_COMPLETED",
-          note: "Spooler finished job",
-          created_at: new Date().toISOString(),
+    vi.spyOn(api, "getOrderStatus")
+      .mockResolvedValueOnce({
+        order_code: "PM-20261214-TRK01",
+        status: "SPOOLER_COMPLETED",
+        customer_name: "Meena",
+        original_filename: "hall_ticket.pdf",
+        file_size_bytes: 15000,
+        page_count: 1,
+        print_settings: {
+          color_mode: "COLOR",
+          copies: 1,
+          paper_size: "A4",
+          sides: "SINGLE",
+          page_selection_type: "ALL",
+          page_range: null,
+          estimated_sheets: 1,
         },
-      ],
-    });
+        rejection_reason: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        completed_at: new Date().toISOString(),
+        delivered_at: null,
+        status_history: [
+          {
+            from_status: "SPOOLING",
+            to_status: "SPOOLER_COMPLETED",
+            note: "Spooler finished job",
+            created_at: new Date().toISOString(),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        order_code: "PM-20261214-TRK02",
+        status: "COMPLETED",
+        customer_name: "Meena",
+        original_filename: "hall_ticket_2.pdf",
+        file_size_bytes: 15000,
+        page_count: 1,
+        print_settings: {
+          color_mode: "COLOR",
+          copies: 1,
+          paper_size: "A4",
+          sides: "SINGLE",
+          page_selection_type: "ALL",
+          page_range: null,
+          estimated_sheets: 1,
+        },
+        rejection_reason: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        completed_at: new Date().toISOString(),
+        delivered_at: new Date().toISOString(),
+        status_history: [
+          {
+            from_status: "SPOOLER_COMPLETED",
+            to_status: "COMPLETED",
+            note: "Handed over to customer",
+            created_at: new Date().toISOString(),
+          },
+        ],
+      });
 
-    render(
+    const firstRender = render(
       <MemoryRouter initialEntries={["/track/PM-20261214-TRK01?token=secret-tok"]}>
         <Routes>
           <Route path="/track/:orderCode" element={<TrackOrderPage />} />
@@ -252,6 +286,21 @@ describe("Mother's Admin Dashboard & Order Tracking", () => {
 
     await waitFor(() => {
       expect(screen.getByText("hall_ticket.pdf")).toBeInTheDocument();
+      expect(screen.getAllByText("Printed - Not Closed Yet").length).toBeGreaterThan(0);
+    });
+
+    firstRender.unmount();
+
+    render(
+      <MemoryRouter initialEntries={["/track/PM-20261214-TRK02?token=secret-tok"]}>
+        <Routes>
+          <Route path="/track/:orderCode" element={<TrackOrderPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("hall_ticket_2.pdf")).toBeInTheDocument();
       expect(screen.getAllByText("Completed").length).toBeGreaterThan(0);
     });
   });

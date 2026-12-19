@@ -84,6 +84,11 @@ def test_document_retention_purge_and_410_after_purge(
         headers=agent_hdrs,
         json={"claim_token": job["claim_token"], "status": "SPOOLER_COMPLETED", "spooler_job_id": 12},
     )
+    client.post(
+        f"/api/admin/orders/{order_id}/complete",
+        headers=admin_hdrs,
+        json={},
+    )
 
     # Confirm file exists in storage before retention expires
     doc_row = test_db_and_storage.execute(

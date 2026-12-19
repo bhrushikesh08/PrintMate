@@ -359,6 +359,7 @@ def to_customer_status_out(order: Order) -> CustomerOrderStatusOut:
         created_at=order.created_at,
         updated_at=order.updated_at,
         completed_at=order.completed_at,
+        delivered_at=order.delivered_at,
         status_history=[
             OrderStatusHistoryOut.model_validate(h) for h in order.status_history
         ],
@@ -396,6 +397,7 @@ def to_admin_order_card(order: Order) -> AdminOrderCard:
         created_at=order.created_at,
         updated_at=order.updated_at,
         completed_at=order.completed_at,
+        delivered_at=order.delivered_at,
     )
 
 
@@ -454,6 +456,7 @@ def approve_order(
         OrderStatus.SUBMITTED_TO_SPOOLER,
         OrderStatus.SPOOLING,
         OrderStatus.SPOOLER_COMPLETED,
+        OrderStatus.COMPLETED,
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -543,6 +546,78 @@ def approve_order(
     return order
 
 
+def mark_order_completed(
+    db: Session,
+    *,
+    order_id: UUID,
+    admin_user: User,
+    note: Optional[str],
+    ip_address: Optional[str],
+) -> Order:
+    order = (
+        db.execute(
+            select(Order)
+            .options(
+                joinedload(Order.customer),
+                joinedload(Order.document),
+                joinedload(Order.print_settings),
+                joinedload(Order.print_jobs),
+                joinedload(Order.status_history),
+            )
+            .where(Order.id == order_id)
+        )
+        .unique()
+        .scalar_one_or_none()
+    )
+
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found.")
+
+    if order.status == OrderStatus.COMPLETED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Order is already marked completed.",
+        )
+
+    if order.status not in (
+        OrderStatus.SPOOLER_COMPLETED,
+        OrderStatus.FAILED,
+        OrderStatus.UNKNOWN,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Order cannot be marked completed from '{order.status.value}' status.",
+        )
+
+    now = datetime.now(timezone.utc)
+    order.delivered_at = now
+    order.delivered_by_user_id = admin_user.id
+
+    record_status_transition(
+        db,
+        order,
+        OrderStatus.COMPLETED,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        note=(note.strip() if note and note.strip() else "Order printed and handed over to customer."),
+    )
+
+    log_audit_event(
+        db,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        action="ORDER_MARKED_COMPLETED",
+        resource_type="Order",
+        resource_id=order.order_code,
+        ip_address=ip_address,
+        details={"delivered_at": now.isoformat()},
+    )
+
+    db.commit()
+    db.refresh(order)
+    return order
+
+
 def reject_order(
     db: Session,
     *,
@@ -596,6 +671,78 @@ def reject_order(
         resource_id=order.order_code,
         ip_address=ip_address,
         details={"reason": order.rejection_reason},
+    )
+
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+def mark_order_completed(
+    db: Session,
+    *,
+    order_id: UUID,
+    admin_user: User,
+    note: Optional[str],
+    ip_address: Optional[str],
+) -> Order:
+    order = (
+        db.execute(
+            select(Order)
+            .options(
+                joinedload(Order.customer),
+                joinedload(Order.document),
+                joinedload(Order.print_settings),
+                joinedload(Order.print_jobs),
+                joinedload(Order.status_history),
+            )
+            .where(Order.id == order_id)
+        )
+        .unique()
+        .scalar_one_or_none()
+    )
+
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found.")
+
+    if order.status == OrderStatus.COMPLETED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Order is already marked completed.",
+        )
+
+    if order.status not in (
+        OrderStatus.SPOOLER_COMPLETED,
+        OrderStatus.FAILED,
+        OrderStatus.UNKNOWN,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Order cannot be marked completed from '{order.status.value}' status.",
+        )
+
+    now = datetime.now(timezone.utc)
+    order.delivered_at = now
+    order.delivered_by_user_id = admin_user.id
+
+    record_status_transition(
+        db,
+        order,
+        OrderStatus.COMPLETED,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        note=(note.strip() if note and note.strip() else "Order printed and handed over to customer."),
+    )
+
+    log_audit_event(
+        db,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        action="ORDER_MARKED_COMPLETED",
+        resource_type="Order",
+        resource_id=order.order_code,
+        ip_address=ip_address,
+        details={"delivered_at": now.isoformat()},
     )
 
     db.commit()
@@ -691,6 +838,78 @@ def retry_failed_order(
         ip_address=ip_address,
         details={"previous_job_id": str(latest_job.id) if latest_job else None},
     )
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+def mark_order_completed(
+    db: Session,
+    *,
+    order_id: UUID,
+    admin_user: User,
+    note: Optional[str],
+    ip_address: Optional[str],
+) -> Order:
+    order = (
+        db.execute(
+            select(Order)
+            .options(
+                joinedload(Order.customer),
+                joinedload(Order.document),
+                joinedload(Order.print_settings),
+                joinedload(Order.print_jobs),
+                joinedload(Order.status_history),
+            )
+            .where(Order.id == order_id)
+        )
+        .unique()
+        .scalar_one_or_none()
+    )
+
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found.")
+
+    if order.status == OrderStatus.COMPLETED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Order is already marked completed.",
+        )
+
+    if order.status not in (
+        OrderStatus.SPOOLER_COMPLETED,
+        OrderStatus.FAILED,
+        OrderStatus.UNKNOWN,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Order cannot be marked completed from '{order.status.value}' status.",
+        )
+
+    now = datetime.now(timezone.utc)
+    order.delivered_at = now
+    order.delivered_by_user_id = admin_user.id
+
+    record_status_transition(
+        db,
+        order,
+        OrderStatus.COMPLETED,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        note=(note.strip() if note and note.strip() else "Order printed and handed over to customer."),
+    )
+
+    log_audit_event(
+        db,
+        actor_type=ActorType.ADMIN,
+        actor_id=str(admin_user.id),
+        action="ORDER_MARKED_COMPLETED",
+        resource_type="Order",
+        resource_id=order.order_code,
+        ip_address=ip_address,
+        details={"delivered_at": now.isoformat()},
+    )
+
     db.commit()
     db.refresh(order)
     return order

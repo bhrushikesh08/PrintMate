@@ -80,9 +80,12 @@ RECEIVED -> PROCESSING -> READY_FOR_APPROVAL
                         |                   |                   |
                         v                   v                   v
                 SPOOLER_COMPLETED        FAILED              UNKNOWN
+                        |
+                        v
+                    COMPLETED
 ```
 
-Every transition is recorded in `order_status_history` and `audit_logs`.
+Only the operator can set `COMPLETED` (via `POST /api/admin/orders/{order_id}/complete`, also allowed from `FAILED` or `UNKNOWN` after verifying physical output). Every transition is recorded in `order_status_history` and `audit_logs`.
 
 ## 4. Component Breakdown
 

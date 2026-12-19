@@ -60,6 +60,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [previewOrder, setPreviewOrder] = useState<AdminOrderCard | null>(null);
   const [confirmPrintOrder, setConfirmPrintOrder] = useState<AdminOrderCard | null>(null);
   const [confirmRetryOrder, setConfirmRetryOrder] = useState<AdminOrderCard | null>(null);
+  const [confirmCompleteOrder, setConfirmCompleteOrder] = useState<AdminOrderCard | null>(null);
   const [rejectOrderTarget, setRejectOrderTarget] = useState<AdminOrderCard | null>(null);
   const [rejectReason, setRejectReason] = useState("Document unclear or invalid print request");
 
@@ -158,6 +159,20 @@ export const AdminDashboardPage: React.FC = () => {
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not retry order.");
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleConfirmComplete = async () => {
+    if (!confirmCompleteOrder) return;
+    setActionBusyId(confirmCompleteOrder.id);
+    try {
+      await api.completeOrder(confirmCompleteOrder.id, {});
+      setConfirmCompleteOrder(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not mark order as completed.");
     } finally {
       setActionBusyId(null);
     }
@@ -430,6 +445,20 @@ export const AdminDashboardPage: React.FC = () => {
                           </button>
                         )}
 
+                      {(order.status === "SPOOLER_COMPLETED" ||
+                        order.status === "FAILED" ||
+                        order.status === "UNKNOWN") && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmCompleteOrder(order)}
+                          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-base font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-5 w-5" />
+                          {t.admin.markCompleted}
+                        </button>
+                      )}
+
                       {canApproveOrPrint && (
                         <button
                           type="button"
@@ -469,7 +498,7 @@ export const AdminDashboardPage: React.FC = () => {
                 className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-navy-900 focus:border-brand-500 focus:outline-none"
               >
                 <option value="">All Completed &amp; Rejected</option>
-                <option value="SPOOLER_COMPLETED">Completed Only</option>
+                <option value="COMPLETED">Completed Only</option>
                 <option value="REJECTED">Rejected Only</option>
               </select>
             </div>
@@ -498,7 +527,9 @@ export const AdminDashboardPage: React.FC = () => {
                       Customer: {order.customer_name} &middot; {order.copies} copy &middot;{" "}
                       {order.color_mode === "COLOR" ? "Colour" : "Black & White"} &middot;{" "}
                       {order.sides === "DOUBLE" ? "Double-sided" : "Single-sided"} &middot;{" "}
-                      {order.completed_at
+                      {order.delivered_at
+                        ? `Closed ${new Date(order.delivered_at).toLocaleString()}`
+                        : order.completed_at
                         ? `Finished ${new Date(order.completed_at).toLocaleString()}`
                         : `Updated ${new Date(order.updated_at).toLocaleString()}`}
                     </div>
@@ -630,6 +661,44 @@ export const AdminDashboardPage: React.FC = () => {
                 className="flex-1 rounded-xl bg-amber-600 px-4 py-3 text-sm font-extrabold text-white hover:bg-amber-700 disabled:bg-slate-300"
               >
                 Yes, Retry Print
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Mark as Completed Modal */}
+      {confirmCompleteOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <h2 className="text-xl font-extrabold text-navy-900">
+              {t.admin.confirmCompleteTitle}
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">{t.admin.confirmCompleteMessage}</p>
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+              <div className="font-bold text-navy-900">
+                {confirmCompleteOrder.original_filename}
+              </div>
+              <div className="mt-1 text-slate-600">
+                Order {confirmCompleteOrder.order_code} &middot;{" "}
+                {confirmCompleteOrder.customer_name}
+              </div>
+            </div>
+            <div className="mt-6 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmCompleteOrder(null)}
+                className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-navy-900 hover:bg-slate-50"
+              >
+                {t.admin.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={actionBusyId === confirmCompleteOrder.id}
+                onClick={() => void handleConfirmComplete()}
+                className="flex-1 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-extrabold text-white hover:bg-emerald-700 disabled:bg-slate-300"
+              >
+                {t.admin.confirmCompleteAction}
               </button>
             </div>
           </div>

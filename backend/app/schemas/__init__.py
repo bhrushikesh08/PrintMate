@@ -17,6 +17,7 @@ from app.schemas.agent import (
 from app.schemas.auth import LoginRequest, RefreshRequest, TokenResponse, UserOut
 from app.schemas.order import (
     AdminApproveRequest,
+    AdminCompleteRequest,
     AdminDashboardCounts,
     AdminDashboardOut,
     AdminOrderCard,
@@ -34,6 +35,7 @@ from app.schemas.order import (
 
 __all__ = [
     "AdminApproveRequest",
+    "AdminCompleteRequest",
     "AdminDashboardCounts",
     "AdminDashboardOut",
     "AdminOrderCard",

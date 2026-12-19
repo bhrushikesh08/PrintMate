@@ -21,16 +21,22 @@ REFRESH_COOKIE_NAME = "printmate_refresh"
 REFRESH_COOKIE_PATH = "/api/auth"
 
 
-def _refresh_cookie_settings() -> dict:
+def _refresh_cookie_settings(request: Request | None = None) -> dict:
     settings = get_settings()
     is_prod = settings.APP_ENV.strip().lower() == "production"
+    mode = settings.REFRESH_COOKIE_SECURE.strip().lower()
+    if mode == "auto":
+        scheme = request.url.scheme if request is not None else ("https" if is_prod else "http")
+        secure = scheme == "https"
+    else:
+        secure = mode == "always"
     samesite = settings.REFRESH_COOKIE_SAMESITE.strip().lower()
     if samesite == "auto":
-        samesite = "none" if is_prod else "lax"
+        samesite = "none" if secure else "lax"
     return {
         "httponly": True,
         "path": REFRESH_COOKIE_PATH,
-        "secure": is_prod,
+        "secure": secure,
         "samesite": samesite,
     }
 
@@ -60,7 +66,7 @@ def login(
         key=REFRESH_COOKIE_NAME,
         value=raw_refresh,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-        **_refresh_cookie_settings(),
+        **_refresh_cookie_settings(request),
     )
     return token_resp
 
@@ -83,14 +89,14 @@ def refresh_token(
         key=REFRESH_COOKIE_NAME,
         value=new_refresh,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-        **_refresh_cookie_settings(),
+        **_refresh_cookie_settings(request),
     )
     return token_resp
 
 
 @router.post("/logout")
-def logout(response: Response) -> dict[str, str]:
-    cookie_cfg = _refresh_cookie_settings()
+def logout(request: Request, response: Response) -> dict[str, str]:
+    cookie_cfg = _refresh_cookie_settings(request)
     response.delete_cookie(
         key=REFRESH_COOKIE_NAME,
         path=cookie_cfg["path"],

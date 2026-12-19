@@ -15,6 +15,7 @@ logger = get_logger("printmate.retention")
 
 TERMINAL_ORDER_STATUSES = [
     OrderStatus.SPOOLER_COMPLETED,
+    OrderStatus.COMPLETED,
     OrderStatus.REJECTED,
     OrderStatus.FAILED,
     OrderStatus.UNKNOWN,

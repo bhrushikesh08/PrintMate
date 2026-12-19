@@ -17,8 +17,12 @@ const STATUS_META: Record<OrderStatus, { label: string; classes: string }> = {
   },
   SPOOLING: { label: "Printing Now", classes: "bg-indigo-100 text-indigo-900 border-indigo-300" },
   SPOOLER_COMPLETED: {
+    label: "Printed - Not Closed Yet",
+    classes: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  COMPLETED: {
     label: "Completed",
-    classes: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    classes: "bg-emerald-100 text-emerald-900 border-emerald-300",
   },
   FAILED: { label: "Print Failed", classes: "bg-red-50 text-red-800 border-red-200" },
   UNKNOWN: { label: "Check Printer", classes: "bg-orange-50 text-orange-800 border-orange-200" },

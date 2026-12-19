@@ -143,7 +143,8 @@ export const TrackOrderPage: React.FC = () => {
                       key={`${item.to_status}-${idx}`}
                       className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5"
                     >
-                      {item.to_status === "SPOOLER_COMPLETED" ? (
+                      {item.to_status === "SPOOLER_COMPLETED" ||
+                      item.to_status === "COMPLETED" ? (
                         <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                       ) : (
                         <Clock className="mt-0.5 h-5 w-5 shrink-0 text-brand-600" />

@@ -71,6 +71,7 @@ class CustomerOrderStatusOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: Optional[datetime] = None
+    delivered_at: Optional[datetime] = None
     status_history: List[OrderStatusHistoryOut]
 
 
@@ -118,6 +119,7 @@ class AdminOrderCard(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: Optional[datetime] = None
+    delivered_at: Optional[datetime] = None
 
 
 class AdminOrderDetail(AdminOrderCard):
@@ -144,6 +146,10 @@ class AdminRejectRequest(BaseModel):
 
 class AdminRetryRequest(BaseModel):
     confirmed: bool = False
+
+
+class AdminCompleteRequest(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=500)
 
 
 class DocumentInspectResponse(BaseModel):

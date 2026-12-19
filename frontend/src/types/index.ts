@@ -8,6 +8,7 @@ export type OrderStatus =
   | "SUBMITTED_TO_SPOOLER"
   | "SPOOLING"
   | "SPOOLER_COMPLETED"
+  | "COMPLETED"
   | "FAILED"
   | "UNKNOWN";
 
@@ -20,6 +21,7 @@ export type PrintJobStatus =
   | "SUBMITTED_TO_SPOOLER"
   | "SPOOLING"
   | "SPOOLER_COMPLETED"
+  | "COMPLETED"
   | "FAILED"
   | "UNKNOWN";
 
@@ -86,6 +88,7 @@ export interface CustomerOrderStatus {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  delivered_at: string | null;
   status_history: OrderStatusHistoryItem[];
 }
 
@@ -146,6 +149,7 @@ export interface AdminOrderCard {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  delivered_at: string | null;
 }
 
 export interface AdminOrderDetail extends AdminOrderCard {
