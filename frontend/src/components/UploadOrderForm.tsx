@@ -24,6 +24,7 @@ import {
   PublicPrinterCapabilities,
 } from "../types";
 import { useI18n } from "../i18n/I18nContext";
+import { newId } from "../lib/uuid";
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -76,6 +77,7 @@ function estimateSelectedPages(
 export const UploadOrderForm: React.FC = () => {
   const { t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const tokenCodeRef = useRef<HTMLElement | null>(null);
 
   const [capabilities, setCapabilities] = useState<PublicPrinterCapabilities | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -100,7 +102,7 @@ export const UploadOrderForm: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<OrderCreateResponse | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState(() => newId());
 
   useEffect(() => {
     api
@@ -145,7 +147,7 @@ export const UploadOrderForm: React.FC = () => {
     setLocalPreviewUrl(URL.createObjectURL(file));
     setInspectResult(null);
     setInspecting(true);
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(newId());
 
     try {
       const inspected = await api.inspectPdf(file);
@@ -263,15 +265,34 @@ export const UploadOrderForm: React.FC = () => {
             Private Tracking Token (Save this to check status)
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <code className="break-all rounded bg-white px-2.5 py-1 text-xs font-semibold text-navy-900">
+            <code
+              ref={tokenCodeRef}
+              className="break-all rounded bg-white px-2.5 py-1 text-xs font-semibold text-navy-900"
+            >
               {orderResult.tracking_token}
             </code>
             <button
               type="button"
               onClick={() => {
-                navigator.clipboard?.writeText(orderResult.tracking_token);
-                setCopiedToken(true);
-                setTimeout(() => setCopiedToken(false), 2000);
+                if (navigator.clipboard?.writeText) {
+                  void navigator.clipboard
+                    .writeText(orderResult.tracking_token)
+                    .then(() => {
+                      setCopiedToken(true);
+                      setTimeout(() => setCopiedToken(false), 2000);
+                    })
+                    .catch(() => {});
+                  return;
+                }
+                if (tokenCodeRef.current && typeof window.getSelection === "function") {
+                  const selection = window.getSelection();
+                  if (selection) {
+                    const range = document.createRange();
+                    range.selectNodeContents(tokenCodeRef.current);
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                  }
+                }
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-blue-50"
             >

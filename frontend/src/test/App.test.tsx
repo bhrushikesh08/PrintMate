@@ -105,6 +105,44 @@ describe("Customer UploadOrderForm", () => {
       expect(screen.getByText("PM-20261214-ABCD1")).toBeInTheDocument();
     });
   });
+
+  it("renders without throwing when crypto.randomUUID is unavailable (plain HTTP LAN)", async () => {
+    vi.spyOn(api, "getPrinterCapabilities").mockResolvedValue({
+      agent_online: true,
+      printer_connected: true,
+      printer_status: "PRINTER_CONNECTED",
+      printer_name: "EPSON L3250 Series",
+      supports_color: false,
+      supports_duplex: false,
+      supported_paper_sizes: ["A4"],
+      max_copies: 20,
+      max_upload_size_mb: 25,
+      status_message: "Ready",
+    });
+
+    const originalDesc = Object.getOwnPropertyDescriptor(globalThis.crypto, "randomUUID");
+    Object.defineProperty(globalThis.crypto, "randomUUID", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      render(
+        <MemoryRouter>
+          <UploadOrderForm />
+        </MemoryRouter>
+      );
+      expect(screen.getByText("Upload & Configure Your Print Order")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText(/EPSON L3250 Series/)).toBeInTheDocument();
+      });
+    } finally {
+      if (originalDesc) {
+        Object.defineProperty(globalThis.crypto, "randomUUID", originalDesc);
+      }
+    }
+  });
 });
 
 describe("Mother's Admin Dashboard & Order Tracking", () => {
