@@ -21,6 +21,7 @@ PrintMate runs completely on your Windows shop computer (no internet, no cloud a
 - Right-click the tray icon to:
   - **Open dashboard** (`http://127.0.0.1:8000/admin`)
   - **Copy phone link** (`http://<your-shop-pc-ip>:8000`) to share with customers or open on the shop phone over Wi-Fi
+  - **Show QR code** to display the counter QR code, click **Save PNG**, and print it for your shop counter (the QR follows your PC's current Wi-Fi IP, so re-save and re-print it if your PC's IP changes)
   - **Show status window**, choose your **Printer**, run **Test print**, or **Start / Stop printing**
 - When a customer uploads a PDF from the phone link, it appears on your dashboard. Click **View Document** → **PRINT NOW** → then **Mark as Completed** once printed and handed over.
 

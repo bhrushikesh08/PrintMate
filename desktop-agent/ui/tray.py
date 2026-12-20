@@ -16,6 +16,7 @@ from app_config import load_config, save_config
 from app_net import pick_lan_ip
 from app_paths import assets_dir, data_dir, log_file
 from ui.app import PrintMateDesktopUI
+from ui.qr_window import show_qr_window
 
 logger = logging.getLogger("printmate.tray")
 
@@ -92,6 +93,9 @@ class PrintMateTrayApp:
             self.root.update()
 
         self.root.after(0, _do_copy)
+
+    def _show_qr_code(self, _icon=None, _item=None) -> None:
+        self.root.after(0, lambda: show_qr_window(self.root, self.port))
 
     def _show_status_window(self, _icon=None, _item=None) -> None:
         self.root.after(0, self.status_window.show)
@@ -198,6 +202,7 @@ class PrintMateTrayApp:
             MenuItem("Open dashboard", self._open_dashboard, default=True),
             MenuItem(self._phone_link_text, None, enabled=False),
             MenuItem("Copy phone link", self._copy_phone_link),
+            MenuItem("Show QR code", self._show_qr_code),
             MenuItem("Show status window", self._show_status_window),
             Menu.SEPARATOR,
             MenuItem("Printer", self._printer_submenu()),
