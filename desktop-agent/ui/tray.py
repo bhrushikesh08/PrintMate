@@ -16,7 +16,6 @@ from app_config import load_config, save_config
 from app_net import pick_lan_ip
 from app_paths import assets_dir, data_dir, log_file
 from ui.app import PrintMateDesktopUI
-from ui.qr_window import show_qr_window
 
 logger = logging.getLogger("printmate.tray")
 
@@ -95,7 +94,20 @@ class PrintMateTrayApp:
         self.root.after(0, _do_copy)
 
     def _show_qr_code(self, _icon=None, _item=None) -> None:
-        self.root.after(0, lambda: show_qr_window(self.root, self.port))
+        def _open_qr() -> None:
+            try:
+                from ui.qr_window import show_qr_window
+
+                show_qr_window(self.root, self.port)
+            except Exception:
+                logger.exception("Failed to open QR code window.")
+                messagebox.showerror(
+                    "PrintMate QR Code Unavailable",
+                    "The QR code needs a rebuild of the app (the qrcode package is missing).",
+                    parent=self.root,
+                )
+
+        self.root.after(0, _open_qr)
 
     def _show_status_window(self, _icon=None, _item=None) -> None:
         self.root.after(0, self.status_window.show)
